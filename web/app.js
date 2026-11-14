@@ -1,7 +1,15 @@
 "use strict";
 
 const params = new URLSearchParams(location.search);
-const TOKEN = params.get("token") || "";
+// The key comes in the address once, from /worksheet. The page keeps it for this tab and takes
+// it out of the address bar, so history, bookmarks and screenshots never hold it.
+const TOKEN = params.get("token") || sessionStorage.getItem("worksheet-token") || "";
+if (params.has("token")) {
+  try { sessionStorage.setItem("worksheet-token", TOKEN); } catch { /* private window: the links still carry it */ }
+  params.delete("token");
+  const rest = params.toString();
+  history.replaceState(null, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
+}
 const ML = window.MathfieldElement;
 ML.fontsDirectory = "/vendor/mathlive/fonts";
 ML.soundsDirectory = null;
@@ -54,6 +62,9 @@ async function api(path, options = {}) {
     });
   } catch {
     throw new Error("The worksheet server isn't running. Start it from Claude Code with /worksheet. Your progress is saved.");
+  }
+  if (response.status === 403) {
+    throw new Error("This tab isn't connected to the worksheet server. Open the page again from Claude Code with /worksheet.");
   }
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || "Something went wrong.");

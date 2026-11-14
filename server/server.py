@@ -301,6 +301,13 @@ def make_handler(app: App):
             supplied = self.headers.get("X-Worksheet-Token", "")
             return self._trusted_origin() and secrets.compare_digest(supplied, app.token)
 
+        def _length(self) -> int | None:
+            """The body size from Content-Length, or None when the header isn't a number."""
+            try:
+                return int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return None
+
         def do_GET(self):
             url = urlparse(self.path)
             self._note(f"GET {url.path}")
@@ -365,7 +372,9 @@ def make_handler(app: App):
         def _import(self) -> None:
             if not self._authorised():
                 return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
+            length = self._length()
+            if length is None:
+                return self._json({"error": "bad request"}, HTTPStatus.BAD_REQUEST)
             if length > MAX_IMPORT_BYTES:
                 self.close_connection = True
                 return self._json({"error": f"That file is over {MAX_IMPORT_BYTES // 1_000_000_000} GB."}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
@@ -392,7 +401,9 @@ def make_handler(app: App):
             if not self._authorised():
                 return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
-            length = int(self.headers.get("Content-Length") or 0)
+            length = self._length()
+            if length is None:
+                return self._json({"error": "bad request"}, HTTPStatus.BAD_REQUEST)
             if length > MAX_FILE_BYTES:
                 self.close_connection = True
                 return self._json({"error": f"That file is over {MAX_FILE_BYTES // 1_000_000} MB."}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
@@ -462,7 +473,7 @@ def make_handler(app: App):
                 # Same-origin only, and only ever appended to a capped local file.
                 if not self._trusted_origin():
                     return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
-                length = min(int(self.headers.get("Content-Length") or 0), 4000)
+                length = min(self._length() or 0, 4000)
                 self._note("PAGE " + self.rfile.read(length).decode(errors="replace").replace("\n", " "))
                 return self._json({"ok": True})
             if urlparse(self.path).path == "/api/files/upload":
@@ -471,7 +482,9 @@ def make_handler(app: App):
                 return self._import()
             if not self._authorised():
                 return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
+            length = self._length()
+            if length is None:
+                return self._json({"error": "bad request"}, HTTPStatus.BAD_REQUEST)
             if length > MAX_BODY:
                 return self._json({"error": "too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             try:

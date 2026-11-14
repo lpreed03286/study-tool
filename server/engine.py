@@ -1216,12 +1216,13 @@ class Engine:
         return {"ask": ask_id, "view": self.view(set_id, problem_id)}
 
     def ask_status(self, ask_id: str) -> dict:
-        ask = self.asks.get(ask_id)
-        if ask is None:
-            return {"state": "gone"}
-        if ask["state"] == "pending" and time.time() - ask["started"] > 150:
-            self.ask_result(ask_id, None, "Claude didn't answer in time.")
-        return {"state": self.asks[ask_id]["state"]}
+        with self.lock:  # ask_result changes asks under the same lock
+            ask = self.asks.get(ask_id)
+            if ask is None:
+                return {"state": "gone"}
+            if ask["state"] == "pending" and time.time() - ask["started"] > 150:
+                self.ask_result(ask_id, None, "Claude didn't answer in time.")
+            return {"state": ask["state"]}
 
     def ask_result(self, ask_id: str, text: str | None, error: str = "") -> None:
         with self.lock:

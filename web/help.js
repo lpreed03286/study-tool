@@ -10,8 +10,8 @@ const HELP_GROUPS = [
         what: "Everything runs on your own computer, inside a browser window. A Claude Code session has to stay open, because that's what keeps the program running. Each person needs their own Claude Code and uses their own Claude usage.",
         example: "In a terminal, run <code>claude</code>, then type <code>/worksheet</code>. A browser window opens at your Study materials page.",
         how: [
-          "Bookmark the page with Ctrl+D. Its address includes a private key, so typing only the first part of the address won't work.",
-          "A bookmark only works while a Claude session is open and <code>/worksheet</code> has been run in it.",
+          "The address <code>/worksheet</code> prints carries a private key once. The page keeps it for that tab and takes it out of the address bar, so a bookmark or a new tab needs <code>/worksheet</code> again.",
+          "The page only works while a Claude session is open and <code>/worksheet</code> has been run in it.",
           "Your work is saved as you go, so closing the window or the session loses nothing.",
         ],
       },
@@ -326,7 +326,7 @@ const HELP_GROUPS = [
         how: [
           "Anything Claude reads goes to Anthropic to be processed, under your Claude account's terms.",
           "When saving a document, the server visits only the web pages it cites, to check their quotes.",
-          "Don't share the full page address, since it includes your private key.",
+          "Don't share the address <code>/worksheet</code> prints, since it includes your private key.",
         ],
       },
       {

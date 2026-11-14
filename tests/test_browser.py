@@ -1558,7 +1558,8 @@ def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_
     home.locator(".help-contents a", has_text="Exam mode").click()
     home.wait_for_function("Math.abs(document.getElementById('exam').getBoundingClientRect().top - 70) < 60")
     home.screenshot(path=SHOTS / f"40-help-exam-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
-    assert "token=" in home.url, "jumping keeps the private key in the address"
+    assert "token=" not in home.url, "the private key stays out of the address bar"
+    assert home.evaluate("sessionStorage.getItem('worksheet-token')") == server.token, "but this tab keeps it"
     home.locator("#theme-toggle").click()
     home.locator("#home-link").click()
     home.locator("#new-set").wait_for()

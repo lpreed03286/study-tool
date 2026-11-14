@@ -72,6 +72,11 @@ Your data lives in `~/.local/share/math-worksheet/`, never in this folder, so sh
     courses/      each course, and a short overview of it that Claude reads first
     doc_questions/ questions you asked on each study guide, with Claude's answers
 
+Two things worth knowing. The address `/worksheet` prints carries a key (`token`); the page keeps it for
+that tab and removes it from the address bar, so a bookmark or a new tab needs `/worksheet` again.
+Methods Claude adds to `repertoire/` are plain Python that runs with your own permissions whenever a
+set is built, once `add_method` has verified them; read one before trusting it if that matters to you.
+
 ## The home page
 
 `/worksheet` opens a list of your worksheets, which you can sort. **New** opens a
