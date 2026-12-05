@@ -297,16 +297,17 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 .result-row.wrong .mark { color: var(--bad); }
 
 /* The home page shares the header. <html data-page> is set in index.html. */
-:root[data-page="help"] :is( #new-set, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="help"] :is(#new-set, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="library"]) :is(#library-export, #library-import) { display: none !important; }
 :root[data-page="home"] :is(#home-link, #doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="doc"] :is( #new-set, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="library"] :is( #new-set, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="courses"] :is( #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="course"] :is( #new-set, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="doc"] :is(#new-set, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="library"] :is(#new-set, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="courses"] :is(#library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="course"] :is(#new-set, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="worksheet"]) #home-link,
 :root[data-page="worksheet"] #page-tabs,
-:root[data-page="worksheet"] :is( #new-set, #library-add, #doc-print) { display: none !important; }
+:root:is([data-page="worksheet"], [data-page="doc"]) #update-plugin,
+:root[data-page="worksheet"] :is(#new-set, #library-add, #doc-print) { display: none !important; }
 .button-link { font-size: 15px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 .button-link:hover { border-color: var(--accent); }
 :root:not([data-page="worksheet"]) #top { padding-bottom: 10px; }

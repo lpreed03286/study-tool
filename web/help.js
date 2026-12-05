@@ -32,6 +32,7 @@ const HELP_GROUPS = [
           "[[New]] at the top makes a worksheet or quiz, study guide, equation sheet or course. Courses are listed here with everything else.",
           "The tabs at the top left switch between [[Dashboard]], [[Library]] and [[Help]] from any page. [[Statistics]] is a placeholder for later. Inside a worksheet, [[Dashboard]] takes you back.",
           "The sun and moon button at the top right switches between light and dark colors on any page.",
+          "[[Update]] checks for a newer version and installs it. Restart Claude Code and run /worksheet afterward to see what's new.",
         ],
       },
       {

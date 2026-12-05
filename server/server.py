@@ -36,6 +36,7 @@ from library import MAX_FILE_BYTES, MAX_IMPORT_BYTES, LibraryError  # noqa: E402
 from palette import palette_css  # noqa: E402
 from storage import read_json, write_json  # noqa: E402
 import system  # noqa: E402
+import updates  # noqa: E402
 
 WEB = HERE.parent / "web"
 MAX_BODY = 2_000_000
@@ -205,6 +206,8 @@ class App:
         set_id = body.get("set", "")
         problem = body.get("problem", "")
         step = body.get("step", "")
+        if action == "update_plugin":
+            return updates.update(HERE.parent)
         if action == "library_index":
             return engine.request_index(body.get("files") or [], bool(body.get("sort")))
         if action == "library_update":

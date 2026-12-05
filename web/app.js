@@ -2721,7 +2721,34 @@ async function showSystemNotice() {
   box.hidden = false;
 }
 
+// Installs a newer version if there is one. The running page stays on this version until Claude Code restarts.
+async function updatePlugin() {
+  const button = $("update-plugin");
+  button.disabled = true;
+  button.textContent = "Checking...";
+  try {
+    const result = await api("/api/action", { method: "POST", body: JSON.stringify({ action: "update_plugin" }) });
+    if (result.status === "latest") {
+      toast(`You're on the latest version (${result.current}).`);
+      return;
+    }
+    const box = $("system-notice");
+    const lines = result.status === "updated"
+      ? [el("p", {}, el("strong", { text: `Updated from ${result.current} to ${result.latest}. ` }),
+        document.createTextNode("Restart Claude Code, then run /worksheet, to see what's new."))]
+      : [el("p", { text: result.message }), el("p", { text: "In a terminal, run:" }), ...result.commands.map((command) => el("p", {}, el("code", { text: command })))];
+    box.replaceChildren(...lines, el("p", {}, el("button", { type: "button", text: "Hide", onclick: () => { box.hidden = true; } })));
+    box.hidden = false;
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Update";
+  }
+}
+
 async function start() {
+  $("update-plugin").addEventListener("click", updatePlugin);
   if (!HELP_PAGE && !DOC_ID && !state.setId) showSystemNotice();
   try {
     if (HELP_PAGE) {
