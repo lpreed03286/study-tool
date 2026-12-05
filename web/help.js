@@ -27,7 +27,7 @@ const HELP_GROUPS = [
           "Recent work shows the five things you opened or made last. [[See all]] opens the full list in Everything.",
           "Topic cards show what each topic holds and when you last used it. Narrow them to one area with the Area menu, and sort them by recently used, name or most in it. Click a card to see that topic's things.",
           "[[New]] at the top makes a worksheet, quiz, study guide, equation sheet or course.",
-          "The tabs at the top left switch between [[Dashboard]], [[Everything]], [[Library]], [[Courses]] and [[Help]] from any page. Inside a worksheet, [[Dashboard]] takes you back.",
+          "The tabs at the top left switch between [[Dashboard]], [[Library]], [[Courses]] and [[Help]] from any page. Inside a worksheet, [[Dashboard]] takes you back.",
         ],
       },
       {
@@ -49,6 +49,9 @@ const HELP_GROUPS = [
         what: "[[New]] opens a form for a worksheet, a quiz, a study guide or an equation sheet. Claude builds it in your open session.",
         example: "Choose Study guide, then enter Physics, Giancoli, 7th edition and Chapter 11: oscillations and waves. In the focus box, write: I'm struggling with resonance, so keep it simple.",
         how: [
+          "Topic, area and textbook list what you've used before. Tick New to type one instead. An existing topic brings its area with it.",
+          "Choose any mix of kinds of questions: step-by-step math, concept questions, multiple choice, true or false, written or numeric answers.",
+          "Extras like a textbook, your library files, uploads, a focus or your own problems stay hidden until you tick them.",
           "Be specific in the focus box. It's the best way to shape what you get.",
           "Watch the terminal after submitting, because that's where Claude asks any questions and any permission prompts appear.",
           "If a row stays on Claude is making this for a long time, check the terminal first. If it says it didn't finish, press [[Try again]] or [[Dismiss]].",

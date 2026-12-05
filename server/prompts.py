@@ -63,15 +63,20 @@ def _library_line(form: dict) -> list[str]:
             "read only the pages you need, and cite them. Use the outside web only for what the library doesn't cover."]
 
 
-QUIZ_STYLE_NAMES = {"mixed": "a mix of multiple choice and short answer", "multiple_choice": "multiple choice only",
-                    "short_answer": "short answer only"}
+TYPE_NAMES = {"steps": "step-by-step problems", "concept": "concept questions", "multiple_choice": "multiple choice",
+              "true_false": "true or false", "short_answer": "written answers", "numeric": "numeric answers"}
+
+
+def _type_list(types: list[str]) -> str:
+    names = [TYPE_NAMES[t] for t in types]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _new_quiz(form: dict, request_id: str) -> str:
     lines = ["Make me a quiz with the make-quiz skill. I asked for it with the form on the worksheet page.",
              *_source_lines(form)]
     lines.append(f"Number of questions: {form['count']}")
-    lines.append(f"Question style: {QUIZ_STYLE_NAMES[form.get('style', 'mixed')]}")
+    lines.append(f"Kinds of questions, only these, spread across the quiz: {_type_list(form.get('types') or ['multiple_choice', 'short_answer'])}")
     lines.append(f"Difficulty: {form['difficulty']}")
     if form["focus"]:
         lines.append(f"What to focus on: {form['focus']}")
@@ -153,7 +158,16 @@ def new_set(form: dict, request_id: str) -> str:
         return _new_doc(form, request_id)
     lines = ["Make me a new worksheet with the make-set skill. I asked for it with the form on the worksheet page.",
              *_source_lines(form), *_upload_lines(form), *_library_line(form)]
+    types = form.get("types") or ["steps", "concept"]
     lines.append(f"Number of problems, not counting the concept questions: {form['count']}")
+    lines.append(f"Kinds of questions: {_type_list(types)}")
+    if "steps" not in types:
+        lines.append("Don't make step-by-step problems; every problem is a course_items problem of the kinds above, as the make-quiz skill describes.")
+    if "concept" not in types:
+        lines.append("Leave out the concept questions.")
+    items = [TYPE_NAMES[t] for t in types if t not in ("steps", "concept")]
+    if items and "steps" in types:
+        lines.append(f"Add {', '.join(items)} items too, as one course_items problem at the end, as the make-quiz skill describes. They count toward the number of problems.")
     lines.append(f"Difficulty: {form['difficulty']}")
     if form["focus"]:
         lines.append(f"What to focus on: {form['focus']}")

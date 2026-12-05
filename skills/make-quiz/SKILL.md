@@ -21,7 +21,7 @@ If there are no references, ask once in the terminal whether they have notes, sl
 
 - Count: what they asked for, or 10. At most 20 items per problem, so split a longer quiz into one problem per topic or reference section.
 - Cover the references evenly unless they named a focus. Don't pile questions onto the first few pages.
-- Style from the form: `multiple_choice`, `short_answer`, or `mixed` (about two thirds multiple choice). Use `numeric` for any question with a computed number.
+- Kinds from the form: use only the kinds the request lists (multiple choice, true or false, written answers, numeric answers), spread fairly evenly across them. With none named, mix multiple choice and written answers, about two thirds multiple choice, and use numeric for any question with a computed number.
 - Difficulty: `textbook` asks what the references state; `easier` asks recall of terms and plain facts; `harder` asks to apply, compare or spot an exception the references describe; `challenge` combines ideas from two or more places in them. Harder means more thinking, never trick wording.
 
 ## 3. Write each item from a passage
@@ -31,7 +31,8 @@ Work passage first: find the passage, then write the question it answers. Don't 
 - **The answer has to be in the quoted passage.** Someone reading only the quote should be able to see that the right answer is right. If it takes a step of reasoning beyond the quote, the reasoning has to follow from the quote alone.
 - Use the reference's own terms, names, dates and numbers. Don't swap in a synonym, update a figure or "correct" the reference. If you think a reference is wrong, tell the student in the terminal and leave the question out.
 - **Multiple choice:** 4 options unless the topic only has fewer. One right answer, unless the passage lists several (then use several `correct` indices and say "Choose all that apply"). Wrong options should be plausible: things from elsewhere in the references, or common confusions. None of them may be right under some reading of the references, and none is "all of the above" or "none of the above". Vary where the right answer sits.
-- **Short answer:** answerable in a sentence or two. The reference `answer` is close to the passage's wording. Claude judges replies against it, so say what a complete answer must include.
+- **True or false:** a `multiple_choice` item with `options: ["True", "False"]` and the prompt as a statement. The statement is either the passage's claim or a clear change to it, never a half-truth or a trick of wording.
+- **Short answer (written):** answerable in a sentence or two. The reference `answer` is close to the passage's wording. Claude judges replies against it, so say what a complete answer must include.
 - **Numeric:** `answer`, `unit` and a `tolerance`, with the number from the references or computed from values in them.
 - `nudge` points to where in the material to look without giving the answer. `method_hint` names the idea or term. `objective` is the topic or reference section, so results group by it.
 

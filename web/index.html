@@ -56,7 +56,6 @@
       <div class="bar-left">
         <nav id="page-tabs" aria-label="Pages">
           <a data-tab="dashboard" href="?">Dashboard</a>
-          <a data-tab="everything" href="?">Everything</a>
           <a data-tab="library" href="?">Library</a>
           <a data-tab="courses" href="?">Courses</a>
           <a data-tab="help" href="?">Help</a>
@@ -141,84 +140,131 @@
   <dialog id="new-dialog">
     <form id="new-form">
       <h2>Make something new</h2>
-      <div class="form-pair">
-        <label>What to make
-          <select id="new-kind">
-            <option value="worksheet">Worksheet</option>
-            <option value="quiz">Quiz (any subject)</option>
-            <option value="study_guide">Study guide</option>
-            <option value="equation_sheet">Equation sheet</option>
-            <option value="course">Course (experimental)</option>
-          </select>
-        </label>
-        <label class="not-course">Topic (optional) <input id="new-subject" type="text" list="new-topic-list" placeholder="MATH 201, Orbital mechanics, Spanish..."></label>
+      <label>What to make
+        <select id="new-kind">
+          <option value="worksheet">Worksheet</option>
+          <option value="quiz">Quiz (any subject)</option>
+          <option value="study_guide">Study guide</option>
+          <option value="equation_sheet">Equation sheet</option>
+          <option value="course">Course (experimental)</option>
+        </select>
+      </label>
+
+      <!-- Each pick lists what already exists; its checkbox swaps the list for a box to type something new. -->
+      <div class="pick not-course" data-pick="topic">
+        <label class="pick-choose">Topic <select id="new-topic-pick"></select></label>
+        <label class="check pick-toggle"><input type="checkbox" id="new-topic-new"> New topic</label>
+        <label class="pick-new">New topic <input id="new-subject" type="text" placeholder="MATH 201, Orbital mechanics, Spanish..."></label>
       </div>
-      <label>Area (optional) <input id="new-area" type="text" list="new-area-list" placeholder="Science, Languages, Work..."></label>
-      <datalist id="new-topic-list"></datalist>
-      <datalist id="new-area-list"></datalist>
+      <div class="pick" data-pick="area" id="new-area-box">
+        <label class="pick-choose">Area <select id="new-area-pick"></select></label>
+        <label class="check pick-toggle"><input type="checkbox" id="new-area-new"> New area</label>
+        <label class="pick-new">New area <input id="new-area" type="text" placeholder="Science, Languages, Work..."></label>
+      </div>
+
       <div class="only-course">
         <p class="muted">Courses are experimental. Claude researches the topic, agrees a plan and syllabus with you in the terminal, then makes one section at a time.</p>
         <label>What do you want to learn? <textarea id="new-goal" rows="2" placeholder="Orbital mechanics"></textarea></label>
-        <div class="form-pair">
-          <label>What it's for (optional)
-            <select id="new-intention">
-              <option value="">Not saying</option>
-              <option value="class">A class or exam</option>
-              <option value="project">A project</option>
-              <option value="work">Work or a job</option>
-              <option value="curiosity">Curiosity</option>
-              <option value="other">Something else</option>
-            </select>
-          </label>
-          <label>More about why (optional) <input id="new-intention-details" type="text" placeholder="A CubeSat project at school"></label>
-        </div>
-        <label>By the end I want to be able to... (optional) <input id="new-end-goal" type="text" placeholder="Plan a satellite's orbit and work out its period"></label>
-        <label>What you already know (optional) <input id="new-background" type="text" placeholder="Calculus and intro physics"></label>
-        <div class="form-pair">
-          <label>Time each week (optional) <input id="new-time" type="text" placeholder="3 hours"></label>
-          <label>Material you have (optional) <input id="new-materials" type="text" placeholder="Links, books or notes"></label>
+        <label class="check"><input type="checkbox" data-reveals="new-course-more"> Tell Claude why, what you know and how much time you have</label>
+        <div id="new-course-more" class="reveal" hidden>
+          <div class="form-pair">
+            <label>What it's for
+              <select id="new-intention">
+                <option value="">Not saying</option>
+                <option value="class">A class or exam</option>
+                <option value="project">A project</option>
+                <option value="work">Work or a job</option>
+                <option value="curiosity">Curiosity</option>
+                <option value="other">Something else</option>
+              </select>
+            </label>
+            <label>More about why <input id="new-intention-details" type="text" placeholder="A CubeSat project at school"></label>
+          </div>
+          <label>By the end I want to be able to... <input id="new-end-goal" type="text" placeholder="Plan a satellite's orbit and work out its period"></label>
+          <label>What you already know <input id="new-background" type="text" placeholder="Calculus and intro physics"></label>
+          <div class="form-pair">
+            <label>Time each week <input id="new-time" type="text" placeholder="3 hours"></label>
+            <label>Material you have <input id="new-materials" type="text" placeholder="Links, books or notes"></label>
+          </div>
         </div>
       </div>
-      <div class="form-pair book-pair not-course">
-        <label>Textbook or main book (optional) <input id="new-book" type="text" placeholder="Kreyszig, Advanced Engineering Mathematics"></label>
-        <label>Edition <input id="new-edition" type="text" placeholder="10"></label>
+
+      <fieldset class="only-set new-types">
+        <legend>Kinds of questions (choose any)</legend>
+        <label class="check only-worksheet"><input type="checkbox" name="new-type" value="steps"> Step-by-step math</label>
+        <label class="check only-worksheet"><input type="checkbox" name="new-type" value="concept"> Concept questions</label>
+        <label class="check"><input type="checkbox" name="new-type" value="multiple_choice"> Multiple choice</label>
+        <label class="check"><input type="checkbox" name="new-type" value="true_false"> True or false</label>
+        <label class="check"><input type="checkbox" name="new-type" value="short_answer"> Written answers</label>
+        <label class="check"><input type="checkbox" name="new-type" value="numeric"> Numeric answers</label>
+      </fieldset>
+
+      <div class="pick not-course" data-pick="topics">
+        <span class="field-label">Sections or topics to cover</span>
+        <div id="new-section-choices" class="choice-chips pick-choose"></div>
+        <label class="check pick-toggle"><input type="checkbox" id="new-topics-new"> Something new</label>
+        <label class="pick-new">Sections or topics <input id="new-topics" type="text" placeholder="5.1-5.3, or power series solutions"></label>
       </div>
-      <label class="not-course">Sections or topics <input id="new-topics" type="text" placeholder="5.1-5.3, or power series solutions"></label>
+
       <div class="form-pair only-set">
         <label>Number of problems <input id="new-count" type="number" min="1" max="30" step="1" placeholder="8"></label>
         <label>Difficulty
           <select id="new-difficulty">
-            <option value="textbook">Off (textbook level)</option>
+            <option value="textbook">Textbook level</option>
             <option value="easier">Easier</option>
             <option value="harder">Harder</option>
             <option value="challenge">Challenge</option>
           </select>
         </label>
       </div>
-      <div class="only-quiz">
-        <label>Question style
-          <select id="new-style">
-            <option value="mixed">Mixed</option>
-            <option value="multiple_choice">Multiple choice</option>
-            <option value="short_answer">Short answer</option>
-          </select>
-        </label>
-        <p class="muted">If you give reference files or a library class, every question is taken from them and quotes the passage it comes from.</p>
-      </div>
-      <label>Use my library files on (optional)
-        <select id="new-library-class"><option value="">Don't use it</option></select>
-      </label>
       <div class="only-guide form-checks">
         <label class="check"><input id="new-examples" type="checkbox" checked> Include example problems</label>
         <label class="check"><input id="new-figures" type="checkbox" checked> Include plots and diagrams</label>
       </div>
-      <label class="not-course">What to focus on (optional) <textarea id="new-focus" rows="2"></textarea></label>
-      <label class="only-worksheet">Your own problems, kept word for word (optional) <textarea id="new-typed" rows="2"></textarea></label>
-      <label id="new-drop" class="drop-zone not-course">
-        <input id="new-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
-        <span id="new-drop-text">Reference files (optional): drop them here, or click to choose. They're added to your library too.</span>
-      </label>
-      <ul id="new-progress" class="upload-progress" hidden></ul>
+
+      <!-- Extras: each stays out of the way until its box is ticked. -->
+      <div class="new-extras">
+        <div class="not-course">
+          <label class="check"><input type="checkbox" id="new-book-on" data-reveals="new-book-box"> From a textbook</label>
+          <div id="new-book-box" class="reveal pick" data-pick="book" hidden>
+            <label class="pick-choose">Textbook <select id="new-book-pick"></select></label>
+            <label class="check pick-toggle"><input type="checkbox" id="new-book-new"> New textbook</label>
+            <div class="form-pair book-pair pick-new">
+              <label>Textbook <input id="new-book" type="text" placeholder="Kreyszig, Advanced Engineering Mathematics"></label>
+              <label>Edition <input id="new-edition" type="text" placeholder="10"></label>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="check"><input type="checkbox" id="new-library-on" data-reveals="new-library-box"> Use my library files</label>
+          <div id="new-library-box" class="reveal" hidden>
+            <label>Library files on <select id="new-library-class"></select></label>
+            <p class="muted only-quiz">Every question is taken from them and quotes the passage it comes from.</p>
+          </div>
+        </div>
+        <div class="not-course">
+          <label class="check"><input type="checkbox" id="new-upload-on" data-reveals="new-upload-box"> Upload reference files</label>
+          <div id="new-upload-box" class="reveal" hidden>
+            <label id="new-drop" class="drop-zone">
+              <input id="new-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
+              <span id="new-drop-text">Drop them here, or click to choose. They're added to your library too.</span>
+            </label>
+            <ul id="new-progress" class="upload-progress" hidden></ul>
+          </div>
+        </div>
+        <div class="not-course">
+          <label class="check"><input type="checkbox" id="new-focus-on" data-reveals="new-focus-box"> Tell Claude what to focus on</label>
+          <div id="new-focus-box" class="reveal" hidden>
+            <textarea id="new-focus" rows="2" aria-label="What to focus on" placeholder="I'm struggling with resonance, so keep it simple"></textarea>
+          </div>
+        </div>
+        <div class="only-worksheet">
+          <label class="check"><input type="checkbox" id="new-typed-on" data-reveals="new-typed-box"> Include my own problems</label>
+          <div id="new-typed-box" class="reveal" hidden>
+            <textarea id="new-typed" rows="2" aria-label="Your own problems, kept word for word" placeholder="y'' + 4y = sin(2x), y(0) = 0"></textarea>
+          </div>
+        </div>
+      </div>
       <p id="new-error" role="alert" hidden></p>
       <menu>
         <button id="new-cancel" type="button">Cancel</button>

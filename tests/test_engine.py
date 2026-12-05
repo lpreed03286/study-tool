@@ -669,6 +669,8 @@ def test_a_quiz_asked_for_on_the_page_keeps_to_its_library_class(world, tmp_path
 @pytest.mark.parametrize("form, words", [
     ({"kind": "quiz"}, "Give the topics, upload your reference files or choose a library class"),
     ({"kind": "quiz", "topics": "WWI", "style": "essay"}, "Question style"),
+    ({"kind": "quiz", "topics": "WWI", "types": []}, "at least one kind"),
+    ({"kind": "quiz", "topics": "WWI", "types": ["steps"]}, "has to be one of"),
 ])
 def test_a_quiz_form_needs_something_to_ask_about(world, form, words):
     engine, _ = world
@@ -719,3 +721,17 @@ def test_older_sets_and_guides_without_a_topic_use_their_book_or_subject(world):
     saved.pop("topic"), saved.pop("area")
     path.write_text(json.dumps(saved))
     assert engine.home_view()["sets"][0]["topic"] == BOOK["name"]
+
+
+def test_the_kinds_of_questions_chosen_reach_claude(world):
+    engine, claude = world
+    engine.request_set({"kind": "quiz", "topics": "WWI", "types": ["true_false", "multiple_choice"]})
+    assert "Kinds of questions, only these, spread across the quiz: multiple choice and true or false" in claude.asks[-1]["text"]
+    engine.request_set({"kind": "worksheet", "book": "Kreyszig", "topics": "2.7", "types": ["steps", "short_answer"]})
+    sent = claude.asks[-1]["text"]
+    assert "step-by-step problems and written answers" in sent and "Leave out the concept questions" in sent
+    assert "written answers items too, as one course_items problem" in sent
+    engine.request_set({"kind": "worksheet", "topics": "Kepler", "types": ["multiple_choice"]})
+    assert "Don't make step-by-step problems" in claude.asks[-1]["text"]
+    engine.request_set({"kind": "quiz", "topics": "WWI", "style": "multiple_choice"})
+    assert engine._load_requests()[-1]["form"]["types"] == ["multiple_choice"], "a request from before types still works"

@@ -405,6 +405,19 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 #new-form input[type="checkbox"] { width: auto; margin: 0; flex: none; }
 #new-form label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 16px; color: var(--ink); cursor: pointer; }
 #new-form textarea { min-height: 0; }
+/* Picks, kinds of questions and the extras behind their checkboxes. */
+#new-form > label, #new-form .pick { display: block; margin: 0 0 10px; }
+#new-form .pick label.pick-toggle { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+#new-form .pick-new { margin-top: 6px; }
+.field-label { display: block; font-size: 14px; color: var(--muted); }
+.new-types { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px 8px; margin: 0 0 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 12px; }
+.new-types legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
+.choice-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+#new-form .choice-chips label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 14px; color: var(--ink); cursor: pointer; }
+#new-form .choice-chips label:has(input:checked) { border-color: var(--accent); background: var(--soft); }
+.new-extras { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+#new-form .reveal { margin: 2px 0 10px 26px; }
+#new-form .reveal .drop-zone { margin-bottom: 4px !important; }
 #new-form menu { margin-top: 12px; }
 #new-error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 12px 0 0; }
 @media (max-width: 480px) { .form-pair { grid-template-columns: 1fr; } }

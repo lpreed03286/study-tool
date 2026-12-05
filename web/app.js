@@ -1084,11 +1084,11 @@ function toast(message) {
   node.hideTimer = setTimeout(() => { node.hidden = true; }, 6000);
 }
 
-// Which tab each page sits under. A course is part of Courses, and one topic is part of Everything.
-const PAGE_TABS = { home: "dashboard", materials: "everything", library: "library", courses: "courses", course: "courses", help: "help" };
+// Which tab each page sits under. A course is part of Courses, and the full list or one topic is part of the dashboard.
+const PAGE_TABS = { home: "dashboard", materials: "dashboard", library: "library", courses: "courses", course: "courses", help: "help" };
 
 function setupTabs() {
-  const hrefs = { dashboard: homeAddress(), everything: everythingAddress(), library: `?${new URLSearchParams({ token: TOKEN, library: "1" })}`,
+  const hrefs = { dashboard: homeAddress(), library: `?${new URLSearchParams({ token: TOKEN, library: "1" })}`,
     courses: coursesAddress(), help: `?${new URLSearchParams({ token: TOKEN, help: "1" })}` };
   const current = PAGE_TABS[document.documentElement.dataset.page];
   for (const tab of document.querySelectorAll("#page-tabs a")) {
@@ -1204,7 +1204,6 @@ const KIND_NAMES = { study_guide: "Study guide", equation_sheet: "Equation sheet
 const KIND_NOUNS = { worksheet: ["worksheet", "worksheets"], quiz: ["quiz", "quizzes"], study_guide: ["study guide", "study guides"],
   equation_sheet: ["equation sheet", "equation sheets"], course: ["course", "courses"] };
 const homeKind = (item) => (item.phase ? "course" : item.kind || (item.quiz ? "quiz" : "worksheet"));
-const SUGGESTED_AREAS = ["Science", "Math", "Engineering", "Languages", "History", "Arts", "Tech", "Health", "Work", "Hobbies"];
 const COURSE_ASK_NAMES = { next_section: "Making section", retry_check: "Retry check for section",
   edit_syllabus: "Editing the syllabus", change_plan: "Changing the plan" };
 const isCourseRequest = (request) => request.form.kind === "course" || Boolean(COURSE_ASK_NAMES[request.form.kind]);
@@ -1510,25 +1509,26 @@ async function afterRequest(library) {
   return renderHome(library);
 }
 
-function openNewForm(preset = {}) {
+async function openNewForm(preset = {}) {
   $("new-form").reset();
   $("new-error").hidden = true;
-  delete $("new-library-class").dataset.touched;
   newUpload.chosen = [];
+  sectionTicks.clear();
   showNewFiles();
   $("new-progress").hidden = true;
-  suggestArea("");
-  if (preset.topic) {
-    $("new-subject").value = preset.topic;
-    $("new-area").value = preset.area || "";
+  // The lists of what exists come first, so the form never opens half filled.
+  if (!home.library) {
+    try { home.library = await api("/api/library"); } catch { /* The form still works with nothing to pick from. */ }
   }
-  fillTopicSuggestions();
+  fillPicks();
+  if (preset.topic) choosePick("topic", preset.topic, preset.area);
   if (COURSES_PAGE) $("new-kind").value = "course";
   if (preset.kind) $("new-kind").value = preset.kind;
   showKindFields();
+  syncReveals();
   fillLibraryClasses();
   $("new-dialog").showModal();
-  $($("new-kind").value === "course" ? "new-goal" : "new-topics").focus();
+  $("new-kind").focus();
 }
 
 // Files dropped on the New form, and each library class's details, so they can be filed with it.
@@ -1542,16 +1542,15 @@ function showNewFiles() {
     : NEW_DROP_TEXT;
 }
 
-// Saves the chosen files to the library under the chosen class, or the subject, and returns their ids.
+// Saves the chosen files to the library under the chosen library topic, or the form's topic, and returns their ids.
 async function uploadNewFiles() {
-  if (!newUpload.chosen.length) return [];
-  const chosenClass = $("new-library-class").value;
-  const subject = $("new-subject").value.trim();
+  if (!$("new-upload-on").checked || !newUpload.chosen.length) return [];
+  const chosenClass = $("new-library-on").checked ? $("new-library-class").value : "";
   const details = chosenClass
     ? { ...newUpload.classes[chosenClass], doc_type: "Reference" }
-    : { class_name: subject, subject: $("new-area").value.trim() || $("new-area").dataset.suggested || "", doc_type: "Reference" };
+    : { class_name: topicValue(), subject: areaValue(), doc_type: "Reference" };
   if (!details.class_name && !details.class_number) {
-    throw new Error("Give the topic, or choose library files on a topic, so your files can be filed in your library.");
+    throw new Error("Choose or type a topic, so your files can be filed in your library.");
   }
   const progress = $("new-progress");
   progress.hidden = false;
@@ -1573,7 +1572,7 @@ async function uploadNewFiles() {
   return ids;
 }
 
-// Known topics and areas, so the same topic is typed the same way each time.
+// Each topic's area, from everything that has one.
 function topicAreas() {
   const areas = new Map();
   const library = home.library || {};
@@ -1583,31 +1582,131 @@ function topicAreas() {
   return areas;
 }
 
-function fillTopicSuggestions() {
+// --- The New form's picks: a list of what exists, or a box to type something new ---
+
+const pickBox = (name) => document.querySelector(`#new-form [data-pick="${name}"]`);
+const pickIsNew = (name) => pickBox(name).dataset.none === "1" || pickBox(name).querySelector(".pick-toggle input").checked;
+const books = [];
+// Sections ticked so far, kept when the list changes with the topic or textbook.
+const sectionTicks = new Set();
+
+function showPick(name) {
+  const box = pickBox(name);
+  const none = box.dataset.none === "1";
+  const isNew = pickIsNew(name);
+  // Sections stay choosable beside something new; the others are one or the other.
+  box.querySelector(".pick-choose").hidden = name === "topics" ? none : isNew;
+  box.querySelector(".pick-toggle").hidden = none;
+  box.querySelector(".pick-new").hidden = !isNew;
+  // With nothing to tick, the box's own label is enough.
+  if (name === "topics") box.querySelector(".field-label").hidden = none;
+  if (name === "topic") showAreaPick();
+}
+
+function fillPick(name, options, empty) {
+  const box = pickBox(name);
+  const select = box.querySelector("select");
+  select.replaceChildren(el("option", { value: "", text: empty }), ...options.map(([value, text]) => el("option", { value, text })));
+  box.dataset.none = options.length ? "" : "1";
+  showPick(name);
+}
+
+function fillPicks() {
   const library = home.library || {};
-  const topics = new Set([...(library.known_topics || []), ...[...(library.sets || []), ...(library.docs || [])].map((item) => item.topic).filter(Boolean)]);
-  $("new-topic-list").replaceChildren(...[...topics].sort().map((value) => el("option", { value })));
-  const areas = new Set([...(library.areas || []), ...SUGGESTED_AREAS]);
-  $("new-area-list").replaceChildren(...[...areas].map((value) => el("option", { value })));
+  const made = [...(library.sets || []), ...(library.docs || []), ...(library.courses || [])];
+  const topics = new Map();
+  for (const name of [...(library.known_topics || []), ...made.map((item) => item.topic)]) {
+    if (topicKey(name) && !topics.has(topicKey(name))) topics.set(topicKey(name), name);
+  }
+  fillPick("topic", [...topics.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => [name, name]), "No topic");
+  fillPick("area", (library.areas || []).map((name) => [name, name]), "No area");
+  books.length = 0;
+  for (const item of made) {
+    const book = item.textbook || {};
+    if (book.name && !books.some((b) => b.name === book.name && (b.edition || "") === (book.edition || ""))) books.push({ name: book.name, edition: book.edition || "" });
+  }
+  fillPick("book", books.map((book, index) => [String(index), bookName(book)]), "Choose a textbook");
+  fillSections();
 }
 
-// A topic's known area shows greyed in the Area box, used unless something else is typed.
-function suggestArea(area) {
-  $("new-area").placeholder = area || "Science, Languages, Work...";
-  $("new-area").dataset.suggested = area || "";
+// A topic from "New on this": chosen from the list if it's there, or typed in as new.
+function choosePick(name, value, area) {
+  const select = pickBox(name).querySelector("select");
+  const match = [...select.options].find((option) => option.value && topicKey(option.value) === topicKey(value));
+  if (match) {
+    select.value = match.value;
+  } else {
+    pickBox(name).querySelector(".pick-toggle input").checked = true;
+    $("new-subject").value = value;
+    if (area) choosePickArea(area);
+  }
+  showPick(name);
+  fillSections();
 }
 
-function topicTyped() {
-  suggestArea(topicAreas().get(topicKey($("new-subject").value)));
-  matchLibraryTopic();
+function choosePickArea(area) {
+  const select = $("new-area-pick");
+  const match = [...select.options].find((option) => option.value === area);
+  if (match) select.value = area;
+  else { $("new-area-new").checked = true; $("new-area").value = area; }
+  showPick("area");
 }
 
-// The library files on the topic being typed are offered without a second choice.
-function matchLibraryTopic() {
-  const select = $("new-library-class");
-  const wanted = topicKey($("new-subject").value);
-  const match = [...select.options].find((option) => option.value && topicKey(option.value) === wanted);
-  if (match && !select.dataset.touched) select.value = match.value;
+// An existing topic already has its area, so Area is asked only for a new topic or a course.
+function showAreaPick() {
+  const kind = $("new-kind").value;
+  $("new-area-box").hidden = !(kind === "course" || pickIsNew("topic"));
+}
+
+function topicValue() {
+  return (pickIsNew("topic") ? $("new-subject").value : $("new-topic-pick").value).trim();
+}
+
+function areaValue() {
+  if (!$("new-area-box").hidden) return (pickIsNew("area") ? $("new-area").value : $("new-area-pick").value).trim();
+  return topicAreas().get(topicKey(topicValue())) || "";
+}
+
+function bookValue() {
+  if (!$("new-book-on").checked) return { name: "", edition: "" };
+  if (pickIsNew("book")) return { name: $("new-book").value.trim(), edition: $("new-edition").value.trim() };
+  return books[Number($("new-book-pick").value)] || { name: "", edition: "" };
+}
+
+// Sections used before on this topic or textbook, to tick instead of typing again.
+function fillSections() {
+  const library = home.library || {};
+  const topic = topicKey(topicValue());
+  const book = bookValue().name;
+  const box = $("new-section-choices");
+  const seen = new Set();
+  for (const set of library.sets || []) {
+    if (!(topic && topicKey(set.topic) === topic) && !(book && set.textbook && set.textbook.name === book)) continue;
+    for (const section of set.sections || []) seen.add(String(section));
+  }
+  const sections = [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  box.replaceChildren(...sections.map((section) => el("label", {},
+    el("input", { type: "checkbox", value: section, checked: sectionTicks.has(section),
+      onchange: (event) => { if (event.target.checked) sectionTicks.add(section); else sectionTicks.delete(section); } }),
+    document.createTextNode(section))));
+  pickBox("topics").dataset.none = sections.length ? "" : "1";
+  showPick("topics");
+}
+
+function topicsValue() {
+  const shown = new Set([...$("new-section-choices").querySelectorAll("input")].map((input) => input.value));
+  const ticked = [...sectionTicks].filter((section) => shown.has(section));
+  return [...ticked, pickIsNew("topics") ? $("new-topics").value.trim() : ""].filter(Boolean).join(", ");
+}
+
+function chosenTypes() {
+  return [...document.querySelectorAll('#new-form input[name="new-type"]:checked')]
+    .filter((input) => !input.closest("label").hidden).map((input) => input.value);
+}
+
+// A ticked extra shows its fields; an unticked one hides them and isn't sent.
+function syncReveals() {
+  for (const toggle of document.querySelectorAll("#new-form [data-reveals]")) $(toggle.dataset.reveals).hidden = !toggle.checked;
 }
 
 async function fillLibraryClasses() {
@@ -1617,8 +1716,10 @@ async function fillLibraryClasses() {
       if (!newUpload.classes[file.class]) newUpload.classes[file.class] = { class_name: file.class_name, class_number: file.class_number, subject: file.subject };
     }
     const classes = [...new Set(files.map((file) => file.class))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    $("new-library-class").replaceChildren(el("option", { value: "", text: "Don't use it" }), ...classes.map((name) => el("option", { value: name, text: name })));
-    matchLibraryTopic();
+    $("new-library-class").replaceChildren(...classes.map((name) => el("option", { value: name, text: name })));
+    $("new-library-on").closest("div").hidden = !classes.length;
+    const match = classes.find((name) => topicKey(name) === topicKey(topicValue()));
+    if (match) $("new-library-class").value = match;
   } catch { /* The form still works without it. */ }
 }
 
@@ -1630,6 +1731,10 @@ function showKindFields() {
   for (const node of document.querySelectorAll(".only-guide")) node.hidden = kind !== "study_guide";
   for (const node of document.querySelectorAll(".only-course")) node.hidden = kind !== "course";
   for (const node of document.querySelectorAll(".not-course")) node.hidden = kind === "course";
+  const steps = document.querySelector('#new-form input[name="new-type"][value="steps"]');
+  if (kind === "worksheet" && !chosenTypes().length) steps.checked = true;
+  $("new-count").closest("label").firstChild.textContent = kind === "quiz" ? "Number of questions " : "Number of problems ";
+  showAreaPick();
 }
 
 async function submitNewForm(event) {
@@ -1637,19 +1742,24 @@ async function submitNewForm(event) {
   $("new-submit").disabled = true;
   $("new-error").hidden = true;
   try {
-    const files = $("new-kind").value === "course" ? [] : await uploadNewFiles();
+    const kind = $("new-kind").value;
+    if ((kind === "worksheet" || kind === "quiz") && !chosenTypes().length) throw new Error("Choose at least one kind of question.");
+    const files = kind === "course" ? [] : await uploadNewFiles();
+    const book = bookValue();
     const form = {
-      files,
-      kind: $("new-kind").value, subject: $("new-subject").value, area: $("new-area").value.trim() || $("new-area").dataset.suggested || "",
-      library_class: $("new-library-class").value,
+      files, kind, subject: topicValue(), area: areaValue(),
+      library_class: $("new-library-on").checked ? $("new-library-class").value : "",
       examples: $("new-examples").checked, figures: $("new-figures").checked,
-      book: $("new-book").value, edition: $("new-edition").value, topics: $("new-topics").value,
-      count: $("new-count").value, difficulty: $("new-difficulty").value, style: $("new-style").value,
-      focus: $("new-focus").value, typed: $("new-typed").value,
-      goal: $("new-goal").value, background: $("new-background").value, time_per_week: $("new-time").value,
-      intention: $("new-intention").value, intention_details: $("new-intention-details").value, end_goal: $("new-end-goal").value,
-      materials: $("new-materials").value,
+      book: book.name, edition: book.edition, topics: topicsValue(),
+      count: $("new-count").value, difficulty: $("new-difficulty").value,
+      ...(kind === "worksheet" || kind === "quiz" ? { types: chosenTypes() } : {}),
+      focus: $("new-focus-on").checked ? $("new-focus").value : "", typed: $("new-typed-on").checked ? $("new-typed").value : "",
+      goal: $("new-goal").value,
     };
+    if ($("new-course-more").hidden === false) {
+      Object.assign(form, { background: $("new-background").value, time_per_week: $("new-time").value, intention: $("new-intention").value,
+        intention_details: $("new-intention-details").value, end_goal: $("new-end-goal").value, materials: $("new-materials").value });
+    }
     const library = await api("/api/action", { method: "POST", body: JSON.stringify({ action: "request_set", form }) });
     $("new-dialog").close();
     await afterRequest(library);
@@ -1676,8 +1786,13 @@ function setupHome() {
     renderHome(home.library);
   });
   $("new-kind").addEventListener("change", showKindFields);
-  $("new-subject").addEventListener("change", topicTyped);
-  $("new-library-class").addEventListener("change", () => { $("new-library-class").dataset.touched = "1"; });
+  for (const name of ["topic", "area", "book", "topics"]) {
+    pickBox(name).querySelector(".pick-toggle input").addEventListener("change", () => { showPick(name); if (name === "topic") fillSections(); });
+  }
+  for (const id of ["new-topic-pick", "new-subject", "new-book-pick", "new-book"]) $(id).addEventListener("change", fillSections);
+  for (const toggle of document.querySelectorAll("#new-form [data-reveals]")) {
+    toggle.addEventListener("change", () => { syncReveals(); if (toggle.id === "new-book-on") fillSections(); });
+  }
   try { $("home-topic").value = localStorage.getItem("worksheet-topic") || ""; } catch { /* Grouped, the default. */ }
   $("home-topic").addEventListener("change", () => {
     home.forcedTopic = null;

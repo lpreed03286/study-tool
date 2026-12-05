@@ -649,17 +649,37 @@ def test_sorting_reorders_and_is_remembered(server, home):
     assert home.locator("#home-sort").input_value() == "newest"
 
 
+def type_book(home, name, edition=""):
+    home.check("#new-book-on")
+    if home.locator("#new-book-new").is_visible():
+        home.check("#new-book-new")
+    home.fill("#new-book", name)
+    home.fill("#new-edition", edition)
+
+
+def type_topic(home, name):
+    if home.locator("#new-topic-new").is_visible():
+        home.check("#new-topic-new")
+    home.fill("#new-subject", name)
+
+
+def type_sections(home, text):
+    if home.locator("#new-topics-new").is_visible():
+        home.check("#new-topics-new")
+    home.fill("#new-topics", text)
+
+
 def test_new_form_sends_the_request_and_the_finished_set_replaces_its_row(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
     for empty in ("#new-book", "#new-edition", "#new-subject", "#new-area", "#new-count"):
         assert home.locator(empty).input_value() == "", f"{empty} starts empty, with only an example to type over"
-    home.fill("#new-book", BOOK["name"])
-    home.fill("#new-edition", BOOK["edition"])
+    type_book(home, BOOK["name"], BOOK["edition"])
     home.screenshot(path=SHOTS / f"21-new-form-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
-    home.fill("#new-topics", "1.5 and 2.7")
+    type_sections(home, "1.5 and 2.7")
     home.fill("#new-count", "2")
     home.select_option("#new-difficulty", "harder")
+    home.check("#new-focus-on")
     home.fill("#new-focus", "Mostly the Modification Rule")
     home.locator("#new-submit").click()
     row = home.locator(".set-row[data-request]")
@@ -686,7 +706,6 @@ def test_new_form_sends_the_request_and_the_finished_set_replaces_its_row(server
 def test_new_form_shows_a_refusal_and_stays_open(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
-    home.fill("#new-book", "")
     home.locator("#new-submit").click()
     home.locator("#new-error").wait_for()
     assert "textbook" in home.locator("#new-error").inner_text()
@@ -702,21 +721,24 @@ def test_reference_files_uploaded_with_the_form_go_in_the_library_and_the_quiz_k
     before = len(server.prompts)
     home.locator("#new-set").click()
     home.select_option("#new-kind", "quiz")
-    assert home.locator("#new-style").is_visible() and home.locator("#new-count").is_visible()
-    assert not home.locator("#new-typed").is_visible()
-    home.fill("#new-subject", "")
+    assert home.locator(".new-types").is_visible() and home.locator("#new-count").is_visible()
+    assert not home.locator("#new-typed-on").is_visible()
+    assert not home.locator("input[name='new-type'][value='steps']").is_visible(), "step-by-step math is for worksheets"
+    home.check("#new-upload-on")
     home.set_input_files("#new-files", str(notes))
     assert "reconstruction-notes.txt" in home.locator("#new-drop-text").inner_text()
     home.locator("#new-submit").click()
-    home.wait_for_function("document.getElementById('new-error').textContent.includes('Give the topic')")
+    home.wait_for_function("document.getElementById('new-error').textContent.includes('kind of question')")
+    home.check("input[name='new-type'][value='multiple_choice']")
+    home.locator("#new-submit").click()
+    home.wait_for_function("document.getElementById('new-error').textContent.includes('topic, so your files')")
     assert len(server.prompts) == before
 
-    home.fill("#new-subject", "HIST 201")
-    home.select_option("#new-style", "multiple_choice")
+    type_topic(home, "HIST 201")
     home.locator("#new-submit").click()
     home.wait_for_function(f"document.querySelectorAll('.set-row[data-request]').length > 0")
     sent = server.prompts[-1]["text"]
-    for wanted in ("make-quiz", "reconstruction-notes.txt", "multiple choice only", "refuses any question that doesn't quote"):
+    for wanted in ("make-quiz", "reconstruction-notes.txt", "only these, spread across the quiz: multiple choice\n", "refuses any question that doesn't quote"):
         assert wanted in sent, wanted
     found = server.tool("library_search", query="Thirteenth Amendment", class_name="HIST 201")["hits"]
     assert [hit["name"] for hit in found] == ["reconstruction-notes.txt"]
@@ -975,8 +997,8 @@ def test_a_study_guide_lists_opens_and_draws_every_block(server, home, guide):
     assert "not the book's pages" in home.locator(".doc-source").inner_text()
     home.screenshot(path=SHOTS / f"30-guide-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png", full_page=True)
 
-    home.locator("#page-tabs [data-tab='everything']").click()
-    home.locator(f".set-row[data-doc='{guide}']").wait_for()
+    home.locator("#page-tabs [data-tab='dashboard']").click()
+    home.locator(f".dash-recent .set-row[data-doc='{guide}']").wait_for()
 
 
 def test_a_question_on_a_guide_part_is_answered_under_it_and_kept(server, home, guide):
@@ -1056,7 +1078,8 @@ def test_a_document_is_all_or_nothing_and_needs_its_repertoire_check(server):
 def test_the_form_asks_for_what_each_kind_needs_and_finishes_with_its_row(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
-    assert home.locator("#new-count").is_visible() and home.locator("#new-typed").is_visible()
+    assert home.locator("#new-count").is_visible() and home.locator("#new-typed-on").is_visible()
+    assert not home.locator("#new-typed").is_visible(), "own problems wait behind their checkbox"
     assert not home.locator("#new-examples").is_visible()
     home.select_option("#new-kind", "equation_sheet")
     for hidden in ("#new-count", "#new-difficulty", "#new-typed", "#new-examples", "#new-figures"):
@@ -1067,13 +1090,11 @@ def test_the_form_asks_for_what_each_kind_needs_and_finishes_with_its_row(server
     assert not home.locator("#new-count").is_visible()
     home.screenshot(path=SHOTS / f"33-guide-form-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
 
-    home.fill("#new-book", "")
-    home.fill("#new-edition", "")
-    home.fill("#new-subject", "Thermodynamics")
+    type_topic(home, "Thermodynamics")
     home.locator("#new-submit").click()
     home.wait_for_function("document.getElementById('new-error').textContent.includes('sections or topics')")
     home.errors.clear()
-    home.fill("#new-topics", "The first law")
+    type_sections(home, "The first law")
     home.locator("#new-examples").uncheck()
     home.locator("#new-submit").click()
     row = home.locator(".set-row[data-request]").last
@@ -1095,10 +1116,11 @@ def test_the_form_asks_for_what_each_kind_needs_and_finishes_with_its_row(server
     home.locator(f".set-row[data-doc='{made['doc']}']").wait_for(timeout=8000)
     assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0
     home.locator("#new-set").click()
-    assert home.locator("#new-subject").input_value() == "", "nothing to delete before typing"
-    home.fill("#new-subject", "thermodynamics")
-    home.locator("#new-subject").dispatch_event("change")
-    assert home.locator("#new-area").input_value() == "" and home.locator("#new-area").get_attribute("placeholder")
+    assert home.locator("#new-subject").input_value() == "" and home.locator("#new-topic-pick").input_value() == "", "nothing to delete"
+    home.select_option("#new-topic-pick", "Thermodynamics")
+    assert not home.locator("#new-area-box").is_visible(), "an existing topic has its area"
+    home.check("#new-topic-new")
+    assert home.locator("#new-subject").is_visible() and home.locator("#new-area-box").is_visible()
     home.locator("#new-cancel").click()
 
 
@@ -1421,7 +1443,7 @@ def library_page(server, home):
 
 
 def test_the_tabs_switch_between_pages_from_anywhere(server, home):
-    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Everything"
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Dashboard", "the full list is part of the dashboard"
     home.locator("#page-tabs [data-tab='library']").click()
     home.locator(".library-filters").wait_for()
     assert home.title() == "Library" and home.locator("#home-title").inner_text() == "Library" and "library=1" in home.url
@@ -1560,7 +1582,8 @@ def test_files_need_the_token_and_the_form_offers_library_classes(server, home):
     home.locator("#new-set").click()
     home.wait_for_function("[...document.getElementById('new-library-class').options].some(o => o.value === 'PHYS 101 Private')")
     home.select_option("#new-kind", "study_guide")
-    home.fill("#new-topics", "Secrets")
+    type_sections(home, "Secrets")
+    home.check("#new-library-on")
     home.select_option("#new-library-class", "PHYS 101 Private")
     before = len(server.prompts)
     home.locator("#new-submit").click()
@@ -1761,6 +1784,8 @@ def test_the_new_form_starts_a_course_and_it_shows_on_the_courses_page(server, h
     home.errors.clear()
     goal = f"Music theory from zero {time.time_ns()}"
     home.fill("#new-goal", goal)
+    assert not home.locator("#new-intention").is_visible(), "the rest waits behind its checkbox"
+    home.check("[data-reveals='new-course-more']")
     home.select_option("#new-intention", "class")
     home.fill("#new-end-goal", "Read a lead sheet")
     home.fill("#new-time", "2 hours")
@@ -1881,8 +1906,8 @@ def test_home_groups_everything_by_area_then_topic_and_starts_new_work_on_a_topi
     home.select_option("#home-topic", "")
 
     group.get_by_role("button", name="New on this").click()
-    assert home.locator("#new-subject").input_value() == "Orbital mechanics"
-    assert home.locator("#new-area").input_value() == "Science"
+    home.wait_for_function("document.getElementById('new-topic-pick').value === 'Orbital mechanics'")
+    assert not home.locator("#new-area-box").is_visible(), "its area comes with it"
     home.locator("#new-cancel").click()
 
 
@@ -1917,11 +1942,45 @@ def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
     home.wait_for_url("**topic=Spanish**")
     home.locator(f".topic-group[data-topic='spanish'] .set-row[data-set='{quiz['set']}']").wait_for()
     assert home.locator(".topic-group").count() == 1 and home.locator("#home-title").inner_text() == "Spanish"
-    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Everything"
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Dashboard"
     home.locator("#page-tabs [data-tab='dashboard']").click()
     home.locator(".dashboard").wait_for()
-    assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Everything", "Library", "Courses", "Help"]
-    home.locator("#page-tabs [data-tab='everything']").click()
+    assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Library", "Courses", "Help"]
+    home.goto(f"{server.url}&all=1")
     home.wait_for_url("**all=1**")
     home.wait_for_function("document.getElementById('home-title').textContent === 'Everything'")
     assert home.locator("#home-sort").is_visible()
+
+
+def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server, home):
+    made = make_set(server, "Picked set")
+    home.reload()
+    home.locator("#new-set").click()
+    home.locator("#new-dialog").wait_for()
+    for hidden in ("#new-book-box", "#new-library-box", "#new-upload-box", "#new-focus-box", "#new-typed-box", "#new-subject"):
+        assert not home.locator(hidden).is_visible(), hidden
+    assert home.locator("input[name='new-type'][value='steps']").is_checked(), "a worksheet starts with its step-by-step problems"
+
+    home.check("#new-book-on")
+    home.select_option("#new-book-pick", label=f"{BOOK['name']}, {BOOK['edition']} ed.")
+    chips = home.locator("#new-section-choices label")
+    assert {"2.7", "1.5"} <= set(chips.all_inner_texts()), "sections used before with that book"
+    home.locator("#new-section-choices label", has_text="2.7").click()
+    home.check("#new-topics-new")
+    home.fill("#new-topics", "2.9")
+    home.check("input[name='new-type'][value='true_false']")
+    home.uncheck("#new-book-on")
+    assert not home.locator("#new-book-box").is_visible()
+    home.check("#new-book-on")
+    before = len(server.prompts)
+    home.locator("#new-submit").click()
+    # Other tests' requests can land meanwhile, so this one is picked out by what it asks for.
+    for _ in range(50):
+        mine = [p for p in server.prompts[before:] if "make-set" in p["text"] and "2.9" in p["text"]]
+        if mine:
+            break
+        time.sleep(0.1)
+    sent = mine[0]["text"]
+    assert BOOK["name"] in sent and "Sections or topics: 2.7, 2.9" in sent, sent
+    assert "Kinds of questions: step-by-step problems and true or false" in sent, sent
+    home.locator(f".set-row[data-request='{mine[0]['id']}']").wait_for()

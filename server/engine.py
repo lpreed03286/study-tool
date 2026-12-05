@@ -34,6 +34,11 @@ MAX_REQUESTED_PROBLEMS = 30
 DOC_KINDS = {"study_guide", "equation_sheet"}
 FORM_KINDS = {"worksheet", "quiz", *DOC_KINDS, "course"}
 QUIZ_STYLES = ("mixed", "multiple_choice", "short_answer")
+# The kinds of questions the New form offers. A worksheet adds its step-by-step problems and concept questions.
+ITEM_TYPES = ("multiple_choice", "true_false", "short_answer", "numeric")
+WORKSHEET_TYPES = ("steps", "concept", *ITEM_TYPES)
+# What a quiz asked for by style, from before there were types to choose.
+STYLE_TYPES = {"mixed": ["multiple_choice", "short_answer"], "multiple_choice": ["multiple_choice"], "short_answer": ["short_answer"]}
 COURSE_ASK_KINDS = {"next_section", "retry_check", "edit_syllabus", "change_plan"}
 EXAMPLE_SECONDS = 240
 DOC_BASE_SECONDS = 60
@@ -593,12 +598,15 @@ class Engine:
         if kind not in FORM_KINDS:
             raise UserError("Choose a worksheet, a quiz, a study guide or an equation sheet.")
         files = self._uploaded(form.get("files"))
+        types = self._types(kind, form)
         if kind == "quiz" and not (clean["topics"] or clean["pages"] or clean["library_class"] or files):
             raise UserError("Give the topics, upload your reference files or choose a library class for the quiz.")
         if kind not in ("worksheet", "quiz") and not (clean["topics"] or files):
             raise UserError("Give the sections or topics it should cover, or upload the files it's from.")
-        if kind == "worksheet" and not clean["typed"] and not ((clean["book"] or files) and clean["topics"]):
+        if kind == "worksheet" and "steps" in types and not clean["typed"] and not ((clean["book"] or files) and clean["topics"]):
             raise UserError("Give the textbook and the sections or topics, or type your own problems.")
+        if kind == "worksheet" and "steps" not in types and not (clean["topics"] or clean["library_class"] or files):
+            raise UserError("Give the sections or topics, upload your reference files or choose library files.")
         difficulty = form.get("difficulty") or "textbook"
         if difficulty not in DIFFICULTIES:
             raise UserError(f"Difficulty must be one of: {', '.join(DIFFICULTIES)}.")
@@ -614,12 +622,27 @@ class Engine:
                 raise UserError(f"There's no file at {page}.")
             if kind == "quiz" and Path(page).suffix.lower() not in sources.FILE_TYPES:
                 raise UserError(f"{Path(page).name} can't be quoted from here. Use a PDF or photo, or add it to your library first.")
-        style = form.get("style") or "mixed"
-        if style not in QUIZ_STYLES:
-            raise UserError(f"Question style must be one of: {', '.join(QUIZ_STYLES)}.")
         return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages, "files": files,
                 "examples": bool(form.get("examples")), "figures": bool(form.get("figures")),
-                **({"style": style} if kind == "quiz" else {})}
+                **({"types": types} if types else {})}
+
+    @staticmethod
+    def _types(kind: str, form: dict) -> list[str]:
+        """Which kinds of questions to make. At least one, from what that kind of set can hold."""
+        if kind not in ("worksheet", "quiz"):
+            return []
+        allowed = WORKSHEET_TYPES if kind == "worksheet" else ITEM_TYPES
+        raw = form.get("types")
+        if raw is None:
+            style = form.get("style") or "mixed"
+            if kind == "quiz" and style not in QUIZ_STYLES:
+                raise UserError(f"Question style must be one of: {', '.join(QUIZ_STYLES)}.")
+            raw = STYLE_TYPES[style] if kind == "quiz" else ["steps", "concept"]
+        if not isinstance(raw, list) or any(t not in allowed for t in raw):
+            raise UserError(f"Each kind of question has to be one of: {', '.join(allowed)}.")
+        if not raw:
+            raise UserError("Choose at least one kind of question.")
+        return [t for t in allowed if t in raw]
 
     def _send_request(self, request: dict) -> None:
         self.emit({"event": "prompt", "id": request["id"], "text": prompts.new_set(request["form"], request["id"])})

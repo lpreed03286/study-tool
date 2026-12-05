@@ -80,6 +80,8 @@ Stay within what each method's listed limits allow, and tell the student if a le
 
 ## 6. Start with concept questions
 
+The request lists the kinds of questions the student chose. Leave out the concept questions if they aren't listed. Multiple choice, true or false, written or numeric items go in one `course_items` problem, written as the make-quiz skill describes, and count toward the number of problems. Without step-by-step problems listed, every problem is that kind.
+
 Unless the student asked not to, or every problem in the set is one they typed, make Problem 1 a few short questions on the set's topics. It doesn't count toward the number of problems they asked for, and don't pass it to `study_plan`.
 
 ```json
