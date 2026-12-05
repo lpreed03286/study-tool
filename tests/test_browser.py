@@ -686,13 +686,47 @@ def test_new_form_shows_a_refusal_and_stays_open(server, home):
     home.locator("#new-error").wait_for()
     assert "textbook" in home.locator("#new-error").inner_text()
     assert home.locator("#new-dialog").is_visible()
-    home.fill("#new-book", "Kreyszig")
-    home.fill("#new-topics", "2.7")
-    home.fill("#new-pages", "/no/such/file.pdf")
-    home.locator("#new-submit").click()
-    home.wait_for_function("document.getElementById('new-error').textContent.includes('no file')")
     assert len(server.prompts) == before
+    home.locator("#new-cancel").click()
     home.errors.clear()  # The browser logs each refusal's 400; showing it is what's under test.
+
+
+def test_reference_files_uploaded_with_the_form_go_in_the_library_and_the_quiz_keeps_to_them(server, home, tmp_path):
+    notes = tmp_path / "reconstruction-notes.txt"
+    notes.write_text("The Thirteenth Amendment abolished slavery in the United States in 1865.")
+    before = len(server.prompts)
+    home.locator("#new-set").click()
+    home.select_option("#new-kind", "quiz")
+    assert home.locator("#new-style").is_visible() and home.locator("#new-count").is_visible()
+    assert not home.locator("#new-typed").is_visible()
+    home.fill("#new-subject", "")
+    home.set_input_files("#new-files", str(notes))
+    assert "reconstruction-notes.txt" in home.locator("#new-drop-text").inner_text()
+    home.locator("#new-submit").click()
+    home.wait_for_function("document.getElementById('new-error').textContent.includes('Give the topic')")
+    assert len(server.prompts) == before
+
+    home.fill("#new-subject", "HIST 201")
+    home.select_option("#new-style", "multiple_choice")
+    home.locator("#new-submit").click()
+    home.wait_for_function(f"document.querySelectorAll('.set-row[data-request]').length > 0")
+    sent = server.prompts[-1]["text"]
+    for wanted in ("make-quiz", "reconstruction-notes.txt", "multiple choice only", "refuses any question that doesn't quote"):
+        assert wanted in sent, wanted
+    found = server.tool("library_search", query="Thirteenth Amendment", class_name="HIST 201")["hits"]
+    assert [hit["name"] for hit in found] == ["reconstruction-notes.txt"]
+    assert f"file id {found[0]['file']}" in sent
+
+    item = {"kind": "multiple_choice", "prompt": "Which amendment abolished slavery?", "objective": "Amendments",
+            "options": ["Thirteenth", "Fourteenth"], "correct": 0, "nudge": "N", "method_hint": "M"}
+    quiz = {"title": "HIST quiz", "textbook": {"name": "HIST 201"}, "request_id": server.prompts[-1]["id"]}
+    problem = {"statement": "\\text{Reconstruction}", "method": "course_items", "section": "1", "topic": "Reconstruction"}
+    refused = server.tool("create_set", **quiz, problems=[{**problem, "items": [{**item, "own_words": True}]}])
+    assert not refused["created"] and "doesn't cite the student's references" in refused["failed"][0]["reason"]
+    cite = {"title": "Notes", "library": found[0]["file"], "page": 1, "quote": "The Thirteenth Amendment abolished slavery"}
+    made = server.tool("create_set", **quiz, problems=[{**problem, "items": [{**item, "sources": [cite]}]}])
+    assert made["created"] and made["grounding"]["quote_found"] == 1, made
+    home.locator(f".set-row[data-set='{made['set']}']").wait_for(timeout=8000)
 
 
 CONCEPT = {"statement": "\\text{Concept check}", "method": "concept_questions", "section": "2.7", "topic": "Nonhomogeneous linear ODEs",
@@ -1046,7 +1080,7 @@ def test_the_form_asks_for_what_each_kind_needs_and_finishes_with_its_row(server
             break
         time.sleep(0.1)
     sent = server.prompts[-1]
-    for wanted in ("make-doc", "study guide", "Class or subject: Thermodynamics", "The first law", "Include example problems: no",
+    for wanted in ("make-doc", "study guide", "Topic: Thermodynamics", "The first law", "Include example problems: no",
                    "Include plots and diagrams: yes", f'request_id "{sent["id"]}"', 'kind "study_guide"'):
         assert wanted in sent["text"], wanted
     assert "Textbook" not in sent["text"]
@@ -1203,9 +1237,8 @@ def small_pdf(path, text):
 
 
 def test_a_pdf_source_links_to_its_page_and_needs_the_token(server, home, tmp_path):
-    pytest.importorskip("shutil")
-    import shutil
-    if not shutil.which("pdftotext"):
+    from programs import find
+    if not find("pdftotext"):
         pytest.skip("pdftotext isn't installed")
     pdf = tmp_path / "slides.pdf"
     small_pdf(pdf, PDF_TEXT)
@@ -1400,7 +1433,7 @@ def test_upload_saves_files_filters_them_and_asks_claude_to_index_once(server, l
     tab.fill("#library-class-name", "")
     tab.fill("#library-class-number", "")
     tab.locator("#library-submit").click()
-    assert "name or a number" in tab.locator("#library-error").inner_text()
+    assert "Give the topic a name" in tab.locator("#library-error").inner_text()
     tab.fill("#library-class-name", "Vibrations")
     tab.fill("#library-class-number", "PHYS 202")
     tab.fill("#library-subject", "Physics")
@@ -1799,3 +1832,30 @@ def test_course_check_items_take_choices_and_a_number_with_its_unit(server, home
     first.wait_for()
     assert "Mastered" in first.inner_text() and "Best: 100%" in first.inner_text()
     assert "Available" in home.locator(".course-section[data-section='c1-s2']").inner_text()
+
+
+def test_home_groups_everything_by_area_then_topic_and_starts_new_work_on_a_topic(server, home):
+    item = {"kind": "multiple_choice", "prompt": "Which law says orbits are ellipses?", "objective": "Kepler",
+            "options": ["First", "Second"], "correct": 0, "nudge": "N", "method_hint": "M", "own_words": True}
+    problem = {"statement": "\\text{Kepler}", "method": "course_items", "section": "1", "topic": "Kepler", "items": [item]}
+    made = server.tool("create_set", title="Kepler quiz", textbook={}, topic="Orbital mechanics", area="Science", problems=[problem])
+    assert made["created"], made
+    home.reload()
+    home.wait_for_selector("#main .set-row")
+    home.select_option("#home-topic", "")
+    group = home.locator(".topic-group[data-topic='orbital mechanics']")
+    group.wait_for()
+    assert "1 quiz" in group.locator(".topic-head").inner_text()
+    assert group.locator(f".set-row[data-set='{made['set']}'] .chip", has_text="Quiz").count() == 1
+    assert home.locator(".area-heading", has_text="Science").count() == 1
+
+    home.select_option("#home-topic", "orbital mechanics")
+    assert home.locator(".topic-group").count() == 1
+    home.select_option("#home-topic", "*")
+    assert home.locator(".topic-group").count() == 0 and home.locator(f".set-row[data-set='{made['set']}']").count() == 1
+    home.select_option("#home-topic", "")
+
+    group.get_by_role("button", name="New on this").click()
+    assert home.locator("#new-subject").input_value() == "Orbital mechanics"
+    assert home.locator("#new-area").input_value() == "Science"
+    home.locator("#new-cancel").click()

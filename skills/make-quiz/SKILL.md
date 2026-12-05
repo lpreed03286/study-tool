@@ -1,0 +1,81 @@
+---
+name: make-quiz
+description: Make a quiz on any subject, not just math, with multiple choice, short answer or numeric questions, drawn from the student's reference files when they gave any. Use whenever the student asks for a quiz, review questions, multiple choice or practice questions on a non-ODE topic, or the worksheet page's New form asks for a quiz.
+---
+
+# Making a quiz
+
+The tools are `mcp__math-worksheet__*`. Load them with ToolSearch if they aren't listed. A quiz is an ordinary worksheet set whose problems use the `course_items` method, so it opens, grades, gives hints and runs in exam mode like any worksheet. It needs no `check_coverage` or `record_coverage`.
+
+## 1. Find out what the references are
+
+The student's **references** are the files they gave you for this quiz: a library topic picked on the form, files uploaded with the form, library files they named, or PDFs and photos they listed or attached. If there are any, **every question comes from them.** That's the whole point: it keeps the quiz to what their own material actually says, in its own terms, and keeps out mistakes from memory.
+
+- Library topic: `library_overview` for that topic (it's `class_name` in the tools), then `library_search` and `library_read` for the pages you need. Read the actual pages a question comes from. Never write a question from an overview or a search snippet alone.
+- PDFs and photos: read them directly.
+- A file that isn't a PDF or photo and isn't in the library (a Word file, say) can't be quoted. Ask the student to add it to their library first.
+
+If there are no references, ask once in the terminal whether they have notes, slides or a textbook to use. If they don't, use web sources as in make-doc step 6, and say the quiz isn't from their own material.
+
+## 2. Plan the questions
+
+- Count: what they asked for, or 10. At most 20 items per problem, so split a longer quiz into one problem per topic or reference section.
+- Cover the references evenly unless they named a focus. Don't pile questions onto the first few pages.
+- Style from the form: `multiple_choice`, `short_answer`, or `mixed` (about two thirds multiple choice). Use `numeric` for any question with a computed number.
+- Difficulty: `textbook` asks what the references state; `easier` asks recall of terms and plain facts; `harder` asks to apply, compare or spot an exception the references describe; `challenge` combines ideas from two or more places in them. Harder means more thinking, never trick wording.
+
+## 3. Write each item from a passage
+
+Work passage first: find the passage, then write the question it answers. Don't write a question and then go looking for support.
+
+- **The answer has to be in the quoted passage.** Someone reading only the quote should be able to see that the right answer is right. If it takes a step of reasoning beyond the quote, the reasoning has to follow from the quote alone.
+- Use the reference's own terms, names, dates and numbers. Don't swap in a synonym, update a figure or "correct" the reference. If you think a reference is wrong, tell the student in the terminal and leave the question out.
+- **Multiple choice:** 4 options unless the topic only has fewer. One right answer, unless the passage lists several (then use several `correct` indices and say "Choose all that apply"). Wrong options should be plausible: things from elsewhere in the references, or common confusions. None of them may be right under some reading of the references, and none is "all of the above" or "none of the above". Vary where the right answer sits.
+- **Short answer:** answerable in a sentence or two. The reference `answer` is close to the passage's wording. Claude judges replies against it, so say what a complete answer must include.
+- **Numeric:** `answer`, `unit` and a `tolerance`, with the number from the references or computed from values in them.
+- `nudge` points to where in the material to look without giving the answer. `method_hint` names the idea or term. `objective` is the topic or reference section, so results group by it.
+
+## 4. Cite every item
+
+With references, each item's `sources` quotes the reference it came from:
+
+```json
+{"title": "Week 3 lecture slides", "library": "file id", "page": 12, "quote": "word-for-word passage that makes the answer right"}
+```
+
+For a PDF or photo that isn't in the library, use `"file": "/path/to/notes.pdf"` instead of `library`. The quote is 4 to 60 words, copied exactly, and is the passage the answer comes from. `own_words` doesn't count when there are references, and neither do web sources.
+
+Pass the references to `create_set` as well, so the server enforces this:
+
+```json
+"references": [{"library_class": "HIST 201"}, {"file": "/home/me/reading.pdf"}]
+```
+
+A request from the New form brings its files along anyway. The server refuses any item that doesn't cite a reference, or whose quote isn't on the page it names. Fix the item by finding the right passage, or drop it and write another. **Never reword a quote to get it accepted**, and never cite a page you didn't read.
+
+## 5. Build the set
+
+```json
+{"title": "HIST 201 quiz: Reconstruction", "textbook": {"name": "HIST 201"}, "difficulty": "textbook",
+ "request_id": "...", "references": [{"library_class": "HIST 201"}],
+ "problems": [{"statement": "\\text{Reconstruction}", "method": "course_items", "section": "Week 3", "topic": "Reconstruction",
+   "items": [
+     {"kind": "multiple_choice", "prompt": "Which amendment abolished slavery?", "objective": "Reconstruction amendments",
+      "options": ["Thirteenth", "Fourteenth", "Fifteenth", "Nineteenth"], "correct": 0,
+      "nudge": "It was the first of the three.", "method_hint": "The Reconstruction amendments, in order.",
+      "sources": [{"title": "Week 3 slides", "library": "f1a2", "page": 4, "quote": "..."}]},
+     {"kind": "short_answer", "prompt": "What did the Freedmen's Bureau do?", "objective": "Freedmen's Bureau",
+      "answer": "...", "nudge": "...", "method_hint": "...", "sources": [...]}]}]}
+```
+
+`textbook.name` is the topic or the main reference, since the page shows it. `section` is the reference's chapter, week or section, or the topic if it has none. `statement` is a short `\text{...}` title for the group.
+
+It's all or nothing: if any item fails, `failed` says which and why, and nothing is saved. Fix those and call again.
+
+## 6. Report
+
+Say in 2 or 3 lines how many questions there are by kind, which references and pages they came from, and the `grounding` counts from the result: how many quotes the server found on the page, and how many it couldn't check (pictures or handwriting), which the student can open from the question. Call `open_worksheet` unless the request came from the page's form.
+
+## Never
+
+Never write a question from memory when there are references. Never commit or push with git for the student. If they want to, give them the commands.

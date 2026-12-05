@@ -285,21 +285,21 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 .result-row.wrong .mark { color: var(--bad); }
 
 /* The home page shares the header. <html data-page> is set in index.html. */
-:root[data-page="help"] :is(#home-sort-label, #home-filter-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="help"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="library"]) :is(#library-export, #library-import) { display: none !important; }
 :root[data-page="home"] :is(#home-link, #doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="doc"] :is(#home-sort-label, #home-filter-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="library"] :is(#home-sort-label, #home-filter-label, #new-set, #help-link, #library-link, #courses-link, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="courses"] :is(#home-sort-label, #home-filter-label, #help-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="course"] :is(#home-sort-label, #home-filter-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
-:root[data-page="worksheet"] :is(#home-title, #home-sort-label, #home-filter-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print) { display: none !important; }
+:root[data-page="doc"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="library"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="courses"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #help-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="course"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="worksheet"] :is(#home-title, #home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print) { display: none !important; }
 .button-link { font-size: 15px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 .button-link:hover { border-color: var(--accent); }
 :root:not([data-page="worksheet"]) #top { padding-bottom: 10px; }
 #home-title { margin: 0; font-size: 18px; }
 #home-link { font-size: 14px; color: var(--accent); white-space: nowrap; }
-#home-sort-label, #home-filter-label { font-size: 14px; color: var(--muted); }
-#home-sort, #home-filter { color: var(--ink); }
+#home-sort-label, #home-filter-label, #home-topic-label { font-size: 14px; color: var(--muted); }
+#home-sort, #home-filter, #home-topic { color: var(--ink); }
 
 .set-row {
   display: flex;
@@ -337,9 +337,9 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 .drop-zone.dragging, .drop-zone:hover { border-color: var(--accent); }
 .drop-zone:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .drop-zone input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0 !important; }
-#library-progress { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; max-height: 150px; overflow-y: auto; }
-#library-progress li { padding: 2px 0; overflow-wrap: anywhere; }
-#library-progress .failed { color: var(--bad); }
+#library-progress, .upload-progress { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; max-height: 150px; overflow-y: auto; }
+#library-progress li, .upload-progress li { padding: 2px 0; overflow-wrap: anywhere; }
+#library-progress .failed, .upload-progress .failed { color: var(--bad); }
 #library-error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 12px 0 0; }
 .library-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 12px; }
 .library-filters label { font-size: 13px; color: var(--muted); display: grid; gap: 2px; }
@@ -399,6 +399,16 @@ dialog input { width: 100%; margin-top: 4px; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 0; }
 dialog::backdrop { background: rgb(0 0 0 / 40%); }
 
+.system-notice { max-width: 1000px; margin: 12px auto 0; padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
+.system-notice p { margin: 4px 0; }
+.system-notice code { user-select: all; background: var(--panel); color: var(--ink); padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+.system-notice button { margin-left: 8px; }
+.area-heading { margin: 22px 0 6px; font-size: 15px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.topic-group { margin: 0 0 18px; }
+.topic-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 10px 0 6px; }
+.topic-head h3 { margin: 0; font-size: 18px; }
+.topic-head .spacer { flex: 1; }
+.topic-head button, .topic-head a { font-size: 13px; }
 #toast {
   position: fixed;
   bottom: 16px;

@@ -1,7 +1,7 @@
 # math-worksheet
 
 A local study tool for Claude Code: interactive step-by-step ODE worksheets graded by SymPy, plus
-study guides and equation sheets for any class, a personal class library, and sources you can check.
+quizzes, study guides and equation sheets for anything you're learning, a personal library, and sources you can check.
 It runs on your own computer, on 127.0.0.1, with no accounts or hosting. Your own material stays on
 your computer, and anything Claude reads goes to Anthropic under your own Claude account's terms.
 
@@ -52,6 +52,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
 
     hooks/register.tsx      /worksheet, the tools, starts the server, asks Claude
     skills/make-set/        how Claude makes a set and extends the repertoire
+    skills/make-quiz/       how Claude makes a quiz on any subject, quoting the student's references
     skills/make-course/     how Claude runs an experimental course, one section at a time
     server/mathparse.py     LaTeX to SymPy
     server/equiv.py         exact equality: disproof by evaluation, then symbolic proof
@@ -62,11 +63,13 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/server.py        local web server
     server/worker.py        the process that does the math, so it can be killed
     server/prompts.py       what Claude is asked
-    server/library.py       the class library: saved text, search and overviews
+    server/library.py       the library: saved text, search and overviews
     server/sources.py       opens each cited page and checks its quote
     server/documents.py     study guides and equation sheets: plots, examples, drawings
     server/courses.py       courses: syllabus rules, unlocking, mastery and the overview
     server/course_items.py  course check items: multiple choice, numeric and short answer
+    server/topics.py        topics and the areas they belong to, for grouping the home page
+    server/system.py        which system this is, and the install command for anything missing
     server/palette.py       the dark theme from a desktop base16 palette, if there is one
     web/                    the page, with MathLive and KaTeX vendored
     tests/                  see below
@@ -104,11 +107,11 @@ SymPy can't check it. Diagrams are simple drawings by Claude, not pictures from 
 
 ## The library
 
-The **Library** page keeps your files for each class. Adding a file saves a copy and its text page
+The **Library** page keeps your files for each topic. Adding a file saves a copy and its text page
 by page, with no Claude usage, so it's searchable at once. Word and PowerPoint files are converted
 to PDF with LibreOffice, without speaker notes, so they have real page numbers. Claude then indexes each file once.
 Scans and handwriting can't be read by those tools, so Claude reads those pages once and saves what it
-sees. Each class gets an overview in `library/classes/`, which Claude reads first, so later work reads only
+sees. Each topic gets an overview in `library/classes/`, which Claude reads first, so later work reads only
 the pages it needs. Files live in `library/files/`.
 
 ## Help

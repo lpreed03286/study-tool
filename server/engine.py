@@ -24,6 +24,7 @@ import sources
 from courses import INTENTIONS, CourseError, Courses
 from library import Library, LibraryError, class_label
 from storage import read_json, write_json
+from topics import Topics, topic_key
 
 HINT_NAMES = {1: "Nudge", 2: "Method", 3: "Answer"}
 EXAMPLES_KEPT = 5
@@ -31,7 +32,8 @@ NEUTRAL_RATE_ATTEMPTS = 3  # how many tries' worth of doubt a step type starts w
 DIFFICULTIES = ("textbook", "easier", "harder", "challenge")
 MAX_REQUESTED_PROBLEMS = 30
 DOC_KINDS = {"study_guide", "equation_sheet"}
-FORM_KINDS = {"worksheet", *DOC_KINDS, "course"}
+FORM_KINDS = {"worksheet", "quiz", *DOC_KINDS, "course"}
+QUIZ_STYLES = ("mixed", "multiple_choice", "short_answer")
 COURSE_ASK_KINDS = {"next_section", "retry_check", "edit_syllabus", "change_plan"}
 EXAMPLE_SECONDS = 240
 DOC_BASE_SECONDS = 60
@@ -64,6 +66,7 @@ class Engine:
         self.emit = emit
         self.library = Library(self.data)
         self.courses = Courses(self.data)
+        self.topics = Topics(self.data)
         self.lock = threading.RLock()
         self.asks: dict[str, dict] = {}
         for folder in ("sets", "progress", "repertoire", "docs"):
@@ -155,7 +158,8 @@ class Engine:
         difficulty = request.get("difficulty") or "textbook"
         if difficulty not in DIFFICULTIES:
             raise UserError(f"Difficulty must be one of: {', '.join(DIFFICULTIES)}.")
-        book_methods, problems, refused = self._cite_set(request.get("book_methods") or {}, problems)
+        references = self._references(request)
+        book_methods, problems, refused = self._cite_set(request.get("book_methods") or {}, problems, references)
         if refused:
             return {"ok": False, "created": False, "failed": refused}
         built, failed = [], []
@@ -174,6 +178,9 @@ class Engine:
             "textbook": book, "book_methods": book_methods, "problems": built,
             "weak_spots_used": request.get("weak_spots_used") or [], "difficulty": difficulty,
         }
+        if references:
+            worksheet["references"] = references
+        worksheet["topic"], worksheet["area"] = self._topic(request, link, book.get("name", ""))
         if link:
             worksheet["course"] = link
         write_json(self._set_path(set_id), worksheet)
@@ -181,15 +188,100 @@ class Engine:
             self.courses.link(link["id"], link["section"], link["role"], set_id)
         if request.get("request_id"):
             self.dismiss_request(request["request_id"])
-        return {"ok": True, "created": True, "set": set_id,
-                "problems": [{"id": p["id"], "statement": p["statement"], "method": p["method"],
-                              "section": p["section"], "topic": p["topic"],
-                              "verified": p["plan"]["verified"]} for p in built]}
+        created = {"ok": True, "created": True, "set": set_id,
+                   "problems": [{"id": p["id"], "statement": p["statement"], "method": p["method"],
+                                 "section": p["section"], "topic": p["topic"],
+                                 "verified": p["plan"]["verified"]} for p in built]}
+        if references:
+            created["grounding"] = self._grounding(problems)
+        return created
 
-    def _cite_set(self, book_methods: dict, problems: list[dict]) -> tuple[dict, list[dict], list[dict]]:
-        """Checks the worksheet's written claims: its method notes and concept questions."""
+    def _topic(self, request: dict, link: dict | None, fallback: str) -> tuple[str, str]:
+        """What it's filed under on the home page: the course's title for a course's part, what
+        Claude passed, what the form asked for, or the textbook or subject as a last resort."""
+        form = next((r["form"] for r in self._load_requests() if r["id"] == request.get("request_id")), {})
+        if link:
+            course = self.courses.get(link["id"])
+            topic, area = course["title"], course["intake"].get("area", "")
+        else:
+            topic = str(request.get("topic") or form.get("subject") or fallback or "").strip()
+            area = str(request.get("area") or form.get("area") or "").strip()
+        self.topics.note(topic, area)
+        return topic, area or self.topics.area(topic, self.library_view()["files"])
+
+    def _references(self, request: dict) -> list[dict]:
+        """The student's reference files. When there are any, every written question has to quote
+        one of them, so a quiz can't drift into what Claude remembers. A quiz asked for with the
+        form brings its files along, so leaving `references` out can't skip this."""
+        wanted = list(request.get("references") or [])
+        form = next((r["form"] for r in self._load_requests() if r["id"] == request.get("request_id")), {})
+        if form.get("kind") == "quiz":
+            wanted += [{"file": page} for page in form.get("pages") or []]
+            wanted += [{"library": file["id"]} for file in form.get("files") or []]
+            if form.get("library_class"):
+                wanted.append({"library_class": form["library_class"]})
+        found, seen = [], set()
+        for entry in wanted:
+            if not isinstance(entry, dict):
+                raise UserError('Each reference is {"library": "file id"}, {"library_class": "class"} or {"file": "/path"}.')
+            if entry.get("library_class"):
+                files = self.library.in_class(str(entry["library_class"]))
+                if not files:
+                    raise UserError(f"The library has no files for {entry['library_class']}.")
+                pairs = [("library", f["id"], f["name"]) for f in files]
+            elif entry.get("library"):
+                try:
+                    file = self.library.get(str(entry["library"]))
+                except LibraryError as reason:
+                    raise UserError(str(reason))
+                pairs = [("library", file["id"], file["name"])]
+            elif entry.get("file"):
+                path = Path(str(entry["file"])).expanduser().resolve()
+                if not path.is_file():
+                    raise UserError(f"There's no reference file at {path}.")
+                pairs = [("file", str(path), path.name)]
+            else:
+                raise UserError('Each reference is {"library": "file id"}, {"library_class": "class"} or {"file": "/path"}.')
+            for kind, key, name in pairs:
+                if (kind, key) not in seen:
+                    seen.add((kind, key))
+                    found.append({"kind": kind, "id": key, "name": name})
+        return found
+
+    @staticmethod
+    def _from_references(source: dict, references: list[dict]) -> bool:
+        if source.get("library"):
+            return any(r["kind"] == "library" and r["id"] == str(source["library"]) for r in references)
+        if source.get("file"):
+            path = str(Path(str(source["file"])).expanduser().resolve())
+            return any(r["kind"] == "file" and r["id"] == path for r in references)
+        return False
+
+    def _grounded(self, item: dict, checker: sources.Checker, what: str, references: list[dict]) -> dict:
+        """With references, a question stands on a quote from them, not on own_words or the web."""
+        if references:
+            raw = [s for s in item.get("sources") or [] if isinstance(s, dict)]
+            if not any(self._from_references(s, references) for s in raw):
+                names = ", ".join(r["name"] for r in references[:6]) + (", ..." if len(references) > 6 else "")
+                raise sources.Refused(f"{what} doesn't cite the student's references ({names}). Quote the passage in "
+                                      "them that makes the answer right, or leave the question out")
+        return sources.cited(item, checker, what)
+
+    @staticmethod
+    def _grounding(problems: list[dict]) -> dict:
+        written = [q for p in problems for q in [*(p.get("questions") or []), *(p.get("items") or [])]]
+        statuses = [next((s["status"] for s in q["sources"] if s["status"] == sources.CONFIRMED), sources.UNCHECKED)
+                    for q in written]
+        return {"questions": len(written), "quote_found": statuses.count(sources.CONFIRMED),
+                "not_checkable": statuses.count(sources.UNCHECKED)}
+
+    def _cite_set(self, book_methods: dict, problems: list[dict],
+                  references: list[dict] | None = None) -> tuple[dict, list[dict], list[dict]]:
+        """Checks the worksheet's written claims: its method notes, concept questions and check items."""
+        references = references or []
         checker = sources.Checker(self.data, self.allow_local_sources)
-        written = [*book_methods.values(), *(q for p in problems for q in p.get("questions") or [])]
+        written = [*book_methods.values(),
+                   *(q for p in problems for q in [*(p.get("questions") or []), *(p.get("items") or [])])]
         checker.prefetch([s for item in written for s in item.get("sources") or [] if isinstance(s, dict)])
         refused = []
         notes = {}
@@ -200,13 +292,17 @@ class Engine:
                 refused.append({"index": method, "statement": "book_methods", "reason": str(reason)})
         cited_problems = []
         for index, problem in enumerate(problems):
-            questions = []
-            for number, question in enumerate(problem.get("questions") or [], 1):
-                try:
-                    questions.append(sources.cited(question, checker, f"question {number}"))
-                except sources.Refused as reason:
-                    refused.append({"index": index, "statement": problem.get("statement"), "reason": str(reason)})
-            cited_problems.append({**problem, "questions": questions} if problem.get("questions") else problem)
+            changed = {}
+            for field, label in (("questions", "question"), ("items", "item")):
+                if not problem.get(field):
+                    continue
+                changed[field] = []
+                for number, question in enumerate(problem[field], 1):
+                    try:
+                        changed[field].append(self._grounded(question, checker, f"{label} {number}", references))
+                    except sources.Refused as reason:
+                        refused.append({"index": index, "statement": problem.get("statement"), "reason": str(reason)})
+            cited_problems.append({**problem, **changed})
         return notes, cited_problems, refused
 
     def _new_id(self, title: str, path_for: Callable[[str], Path]) -> str:
@@ -320,6 +416,7 @@ class Engine:
             "subject": str(request.get("subject") or ""), "textbook": book,
             "source": request.get("source") or "memory", "blocks": built,
         }
+        doc["topic"], doc["area"] = self._topic(request, link, doc["subject"] or book.get("name", ""))
         if link:
             doc["course"] = link
         write_json(self._doc_path(doc_id), doc)
@@ -427,6 +524,9 @@ class Engine:
             saved = self._progress_path(path.stem)
             sets.append({
                 "id": worksheet["id"], "title": worksheet["title"], "textbook": worksheet.get("textbook") or {},
+                "topic": worksheet.get("topic") or (worksheet.get("textbook") or {}).get("name", ""),
+                "area": worksheet.get("area", ""), "course": (worksheet.get("course") or {}).get("id", ""),
+                "quiz": all(p["method"] == "course_items" for p in problems) and not worksheet.get("course"),
                 "difficulty": worksheet.get("difficulty") or "textbook",
                 "sections": list(dict.fromkeys(str(p["section"]) for p in problems if p.get("section"))),
                 "problems": len(problems) - skipped, "skipped": skipped, "done": sum(tab["complete"] for tab in tabs),
@@ -437,8 +537,24 @@ class Engine:
         for path in (self.data / "docs").glob("*.json"):
             doc = read_json(path, None)
             docs.append({"id": doc["id"], "kind": doc["kind"], "title": doc["title"], "subject": doc.get("subject", ""),
+                         "topic": doc.get("topic") or doc.get("subject") or (doc.get("textbook") or {}).get("name", ""),
+                         "area": doc.get("area", ""), "course": (doc.get("course") or {}).get("id", ""),
                          "textbook": doc.get("textbook") or {}, "created_at": doc["created_at"]})
-        return {"sets": sets, "docs": docs, "requests": self._load_requests()}
+        courses = [{**self.courses.summary(c), "topic": c["title"], "area": c["intake"].get("area", "")} for c in self.courses.all()]
+        files = self.library_view()["files"]
+        for item in [*sets, *docs, *courses]:
+            item["area"] = item["area"] or self.topics.area(item["topic"], files)
+        shelves: dict[str, dict] = {}
+        for file in files:
+            shelf = shelves.setdefault(topic_key(file["class"]), {"topic": file["class"], "area": "", "files": 0})
+            shelf["files"] += 1
+        for shelf in shelves.values():
+            shelf["area"] = self.topics.area(shelf["topic"], files)
+        named = {key: {"topic": t["name"], "area": t["area"]} for key, t in self.topics.all().items()}
+        return {"sets": sets, "docs": docs, "courses": courses, "requests": self._load_requests(),
+                "topics": sorted(({**named.get(k, {}), **v} for k, v in shelves.items()), key=lambda t: t["topic"].lower()),
+                "known_topics": sorted([*{t["topic"] for t in [*named.values(), *shelves.values()]}], key=str.lower),
+                "areas": sorted({a for a in [*(t["area"] for t in named.values()), *(f["subject"] for f in files)] if a}, key=str.lower)}
 
     def _load_requests(self) -> list[dict]:
         return read_json(self._requests_path, [])
@@ -447,25 +563,41 @@ class Engine:
     def _clean_course_form(form: dict) -> dict:
         clean = {key: str(form.get(key) or "").strip()
                  for key in ("goal", "intention", "intention_details", "end_goal", "background", "time_per_week",
-                             "materials", "library_class")}
+                             "materials", "library_class", "area")}
         if not clean["goal"]:
             raise UserError("Say what you want to learn. One sentence is enough.")
         if clean["intention"] and clean["intention"] not in INTENTIONS:
             raise UserError("Choose what you're learning it for from the list.")
         return {**clean, "kind": "course"}
 
-    @staticmethod
-    def _clean_form(form: dict) -> dict:
+    def _uploaded(self, file_ids) -> list[dict]:
+        """Files the student uploaded with the form. They're in the library already."""
+        if not isinstance(file_ids, list):
+            return []
+        found = []
+        for file_id in file_ids:
+            try:
+                entry = self.library.get(str(file_id))
+            except LibraryError as reason:
+                raise UserError(str(reason))
+            if entry["id"] not in (f["id"] for f in found):
+                found.append({"id": entry["id"], "name": entry["name"]})
+        return found
+
+    def _clean_form(self, form: dict) -> dict:
         if form.get("kind") == "course":
             return Engine._clean_course_form(form)
         clean = {key: str(form.get(key) or "").strip()
-                 for key in ("subject", "book", "edition", "topics", "focus", "typed", "pages", "library_class")}
+                 for key in ("subject", "area", "book", "edition", "topics", "focus", "typed", "pages", "library_class")}
         kind = form.get("kind") or "worksheet"
         if kind not in FORM_KINDS:
-            raise UserError("Choose a worksheet, a study guide or an equation sheet.")
-        if kind != "worksheet" and not clean["topics"]:
-            raise UserError("Give the sections or topics it should cover.")
-        if kind == "worksheet" and not clean["typed"] and not (clean["book"] and clean["topics"]):
+            raise UserError("Choose a worksheet, a quiz, a study guide or an equation sheet.")
+        files = self._uploaded(form.get("files"))
+        if kind == "quiz" and not (clean["topics"] or clean["pages"] or clean["library_class"] or files):
+            raise UserError("Give the topics, upload your reference files or choose a library class for the quiz.")
+        if kind not in ("worksheet", "quiz") and not (clean["topics"] or files):
+            raise UserError("Give the sections or topics it should cover, or upload the files it's from.")
+        if kind == "worksheet" and not clean["typed"] and not ((clean["book"] or files) and clean["topics"]):
             raise UserError("Give the textbook and the sections or topics, or type your own problems.")
         difficulty = form.get("difficulty") or "textbook"
         if difficulty not in DIFFICULTIES:
@@ -480,8 +612,14 @@ class Engine:
         for page in pages:
             if not Path(page).is_file():
                 raise UserError(f"There's no file at {page}.")
-        return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages,
-                "examples": bool(form.get("examples")), "figures": bool(form.get("figures"))}
+            if kind == "quiz" and Path(page).suffix.lower() not in sources.FILE_TYPES:
+                raise UserError(f"{Path(page).name} can't be quoted from here. Use a PDF or photo, or add it to your library first.")
+        style = form.get("style") or "mixed"
+        if style not in QUIZ_STYLES:
+            raise UserError(f"Question style must be one of: {', '.join(QUIZ_STYLES)}.")
+        return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages, "files": files,
+                "examples": bool(form.get("examples")), "figures": bool(form.get("figures")),
+                **({"style": style} if kind == "quiz" else {})}
 
     def _send_request(self, request: dict) -> None:
         self.emit({"event": "prompt", "id": request["id"], "text": prompts.new_set(request["form"], request["id"])})
@@ -734,7 +872,9 @@ class Engine:
         return {"title": worksheet["title"], "done": sum(t["done"] for t in tabs), "total": sum(t["total"] for t in tabs)}
 
     def course_create(self, args: dict) -> dict:
-        course = self.courses.create(args)
+        form = next((r["form"] for r in self._load_requests() if r["id"] == args.get("request_id")), {})
+        course = self.courses.create({**args, "area": args.get("area") or form.get("area") or ""})
+        self.topics.note(course["title"], course["intake"].get("area", ""))
         if args.get("request_id"):
             self.dismiss_request(args["request_id"])
         return {"ok": True, "course": course["id"], "title": course["title"], "phase": course["phase"],

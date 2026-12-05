@@ -5,6 +5,8 @@ const PLUGIN = 'math-worksheet'
 const DATA_FOLDERS = ['.local/share/mae692-worksheets', '.local/share/math-worksheet']
 // certifi is for Pythons with no certificates of their own, such as python.org's on a Mac.
 const PYTHON_PACKAGES = ['sympy==1.14.0', 'mpmath>=1.3,<2', 'certifi']
+// Raised when the Nix runtime gains something, so an existing one is rebuilt once. 2: Poppler beside Python.
+const NIX_RUNTIME_VERSION = '2'
 const ASK_MODEL = 'opus'
 const ASK_TIMEOUT_MS = 120_000
 const START_TIMEOUT_MS = 30_000
@@ -62,6 +64,11 @@ const COURSE_LINK = {
   regenerate: { type: 'boolean', description: 'Replace a section lesson that already exists. Only when the student asked' },
 }
 const COURSE_ID = { type: 'string', description: 'The course id' }
+// What the home page files it under. A request from the New form brings its own, so these are for terminal requests.
+const TOPIC = {
+  topic: { type: 'string', description: 'What the student is learning, like "MATH 201", "Orbital mechanics" or "Spanish". Reuse an existing topic\'s exact name when it fits' },
+  area: { type: 'string', description: 'A broader shelf for the topic, like Science, Languages or Work. Optional' },
+}
 
 const TOOLS: ToolDefinition[] = [
   {
@@ -137,7 +144,7 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'create_set',
     description:
-      'Builds a worksheet set. The server computes every answer key with SymPy and verifies it. All or nothing: a problem that fails is reported in `failed` and nothing is saved. Never write answers yourself. See the make-set skill.',
+      'Builds a worksheet set or a quiz. The server computes every math answer key with SymPy and verifies it, and checks every quote. All or nothing: a problem that fails is reported in `failed` and nothing is saved. Never write math answers yourself. See the make-set skill, or the make-quiz skill for a quiz.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -150,6 +157,16 @@ const TOOLS: ToolDefinition[] = [
           description: 'How hard the generated problems are; textbook unless the student asked otherwise. See the make-set skill.',
         },
         request_id: { type: 'string', description: "From the worksheet page's New form, when the request names one" },
+        ...TOPIC,
+        references: {
+          type: 'array',
+          description:
+            'The student\'s reference files, as { library }, { library_class } or { file }. With any, every concept question and item has to cite and quote one of them. See the make-quiz skill.',
+          items: {
+            type: 'object',
+            properties: { library: { type: 'string' }, library_class: { type: 'string' }, file: { type: 'string' } },
+          },
+        },
         ...COURSE_LINK,
         weak_spots_used: { type: 'array', items: { type: 'string' } },
         book_methods: {
@@ -169,7 +186,7 @@ const TOOLS: ToolDefinition[] = [
               topic: { type: 'string' },
               questions: {
                 type: 'array',
-                description: 'For concept_questions only. See the make-set skill.',
+                description: 'For concept_questions only. See the make-set skill. A course_items problem takes `items` instead: see the make-quiz skill.',
                 items: {
                   type: 'object',
                   properties: {
@@ -201,6 +218,7 @@ const TOOLS: ToolDefinition[] = [
         kind: { type: 'string', enum: ['study_guide', 'equation_sheet'] },
         title: { type: 'string' },
         subject: { type: 'string', description: 'The class or subject' },
+        ...TOPIC,
         textbook: BOOK,
         source: { type: 'string', enum: ['pdf', 'memory'] },
         request_id: { type: 'string', description: "From the worksheet page's New form, when the request names one" },
@@ -244,7 +262,8 @@ const TOOLS: ToolDefinition[] = [
         background: { type: 'string' },
         time_per_week: { type: 'string' },
         materials: { type: 'string' },
-        library_class: { type: 'string' },
+        library_class: { type: 'string', description: 'A library topic to use' },
+        area: { type: 'string', description: 'The broader area the course belongs to, like Science or Languages. Optional' },
         request_id: { type: 'string', description: "From the worksheet page's New form, when the request names one" },
       },
       required: ['goal'],
@@ -414,6 +433,12 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: 'system_check',
+    description:
+      "Which system this is (macOS, Windows, WSL or which Linux), its package manager, and which optional programs are missing, with the command that installs each one here. Use it when a library file can't be read, a PDF quote can't be checked, or the student asks about setup.",
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'open_worksheet',
     description: "Opens the worksheet window beside the terminal. Call it after create_set.",
     inputSchema: { type: 'object', properties: {} },
@@ -442,17 +467,32 @@ const MAC_PYTHONS = [
 ]
 const NEW_ENOUGH = ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']
 
+// Which system this is, from what each one sets, since the session doesn't say.
+async function systemName($: EngineInterface): Promise<'windows' | 'wsl' | 'macos' | 'linux'> {
+  if ((await $.env.get('OS')) === 'Windows_NT') return 'windows'
+  if (await $.env.get('WSL_DISTRO_NAME')) return 'wsl'
+  if (await exists($, '/System/Library/CoreServices')) return 'macos'
+  return 'linux'
+}
+
+const GET_PYTHON = {
+  windows: 'install it with `winget install Python.Python.3.13`, or from python.org with "Add python.exe to PATH" ticked',
+  macos: 'install it from python.org or with `brew install python`',
+  wsl: 'install it inside WSL, for example `sudo apt install python3 python3-venv`',
+  linux: "install it with your system's package manager, for example `sudo apt install python3 python3-venv` or `sudo dnf install python3`",
+}
+
 // The first Python 3.10 or newer. A Mac's own python3 is 3.9, or asks to install the
 // developer tools, so it's tried after the others.
 async function findPython($: EngineInterface): Promise<string[]> {
-  const named = ['python3.13', 'python3.12', 'python3.11', 'python3.10'].map(name => [name])
+  const named = ['python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10'].map(name => [name])
   const mac = []
   for (const path of MAC_PYTHONS) if (await exists($, path)) mac.push([path])
   for (const python of [...named, ...mac, ['python3'], ['python'], ['py', '-3']]) {
     if (await works($, [...python, ...NEW_ENOUGH])) return python
   }
   throw new Error(
-    'this needs Python 3.10 or newer, and the one here is older or missing. On a Mac, install it from python.org or with `brew install python`, then run /worksheet again',
+    `this needs Python 3.10 or newer, and the one here is older or missing. To fix it, ${GET_PYTHON[await systemName($)]}, then run /worksheet again`,
   )
 }
 
@@ -460,7 +500,10 @@ async function findPython($: EngineInterface): Promise<string[]> {
 async function buildRuntime($: EngineInterface, environment: string): Promise<void> {
   if (await works($, ['nix', '--version'])) {
     const built = await $.process.run(['nix', 'build', `path:${$.plugin.root}#default`, '-o', environment], { timeoutMs: 600_000 })
-    if (built.exitCode === 0) return
+    if (built.exitCode === 0) {
+      await $.fs.write(`${environment}.version`, NIX_RUNTIME_VERSION)
+      return
+    }
   }
   const python = await findPython($)
   const venv = await $.process.run([...python, '-m', 'venv', environment], { timeoutMs: 120_000 })
@@ -470,12 +513,27 @@ async function buildRuntime($: EngineInterface, environment: string): Promise<vo
   if (packages.exitCode !== 0) throw new Error(`pip install failed: ${packages.stderr.slice(-400)}`)
 }
 
+// A Nix runtime is a link into the store; a virtual environment is a folder with pyvenv.cfg.
+async function isNixRuntime($: EngineInterface, environment: string): Promise<boolean> {
+  return (await exists($, environment)) && !(await exists($, `${environment}/pyvenv.cfg`)) && (await works($, ['nix', '--version']))
+}
+
 async function pythonPath($: EngineInterface): Promise<string> {
   const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
   const legacy = `${home}/${DATA_FOLDERS[0]}`
   const folder = (await exists($, legacy)) ? legacy : `${home}/${DATA_FOLDERS[1]}`
   const environment = `${folder}/python-env`
   const candidates = [`${environment}/bin/python3`, `${environment}/Scripts/python.exe`]
+  // A Nix runtime from before a change to it is rebuilt once. A virtual environment is kept.
+  const stale = (await exists($, `${environment}.version`)
+    ? (await $.fs.read(`${environment}.version`).catch(() => '')).trim() !== NIX_RUNTIME_VERSION
+    : await isNixRuntime($, environment))
+  if (stale) {
+    $.ui.status('math-worksheet: updating its Python runtime')
+    const built = await $.process.run(['nix', 'build', `path:${$.plugin.root}#default`, '-o', environment], { timeoutMs: 600_000 })
+    if (built.exitCode === 0) await $.fs.write(`${environment}.version`, NIX_RUNTIME_VERSION)
+    $.ui.status(undefined)
+  }
   for (const python of candidates) if (await exists($, python)) return python
   $.ui.status('math-worksheet: setting up Python, first run only')
   await buildRuntime($, environment)
@@ -626,7 +684,7 @@ export const register: Register = on => {
       return {
         text: opened,
         context: [
-          'To make a new worksheet from a textbook and sections, follow the make-set skill. For a study guide or equation sheet, follow the make-doc skill. To index library files, follow the make-index skill. For an experimental course, follow the make-course skill. Never commit or push with git for the student.',
+          'To make a new worksheet from a textbook and sections, follow the make-set skill. For a quiz on any subject, with multiple choice or short answers, follow the make-quiz skill. For a study guide or equation sheet, follow the make-doc skill. To index library files, follow the make-index skill. For an experimental course, follow the make-course skill. Never commit or push with git for the student.',
         ],
       }
     } catch (failure) {

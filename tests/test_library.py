@@ -9,10 +9,11 @@ import pytest
 import sources
 from engine import Engine
 from library import Library, LibraryError, class_label
+from programs import find
 
 DETAILS = {"class_name": "Waves", "class_number": "PHYS 101", "subject": "Physics", "doc_type": "Lecture slides"}
-needs_pdf = pytest.mark.skipif(not shutil.which("pdftotext"), reason="needs pdftotext")
-needs_office = pytest.mark.skipif(not (shutil.which("soffice") and shutil.which("pdftotext")), reason="needs LibreOffice")
+needs_pdf = pytest.mark.skipif(not find("pdftotext"), reason="needs pdftotext")
+needs_office = pytest.mark.skipif(not (find("soffice") and find("pdftotext")), reason="needs LibreOffice")
 
 
 def small_pdf(path, pages):
@@ -121,7 +122,7 @@ def test_a_text_file_is_split_into_parts(library, tmp_path):
 @pytest.mark.parametrize("name,details,words", [
     ("virus.exe", DETAILS, "isn't supported"),
     ("noext", DETAILS, "isn't supported"),
-    ("a.pdf", {"subject": "Physics"}, "name or a number"),
+    ("a.pdf", {"subject": "Physics"}, "Give the topic a name"),
 ])
 def test_what_cannot_be_added_is_refused_and_leaves_nothing_behind(library, tmp_path, name, details, words):
     (tmp_path / "in").write_bytes(b"data")

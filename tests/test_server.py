@@ -206,7 +206,8 @@ def test_a_new_library_starts_empty(tmp_path):
     process, ready = start(tmp_path)
     try:
         assert call(ready, "/api/files") == {"files": []}
-        assert call(ready, "/api/library") == {"sets": [], "docs": [], "requests": []}
+        assert call(ready, "/api/library") == {"sets": [], "docs": [], "courses": [], "requests": [], "topics": [],
+                                               "known_topics": [], "areas": []}
     finally:
         process.kill()
 

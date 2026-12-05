@@ -22,7 +22,7 @@ ASSESSMENT_KINDS = ("multiple_choice", "numeric", "short_answer", "math")
 EXAMPLES = ("worked_first", "after_theory", "none")
 ROLES = ("lesson", "check", "practice", "placement")
 INTAKE_FIELDS = ("goal", "intention", "intention_details", "end_goal", "background", "time_per_week", "materials",
-                 "library_class")
+                 "library_class", "area")
 # Why the student is learning it. It shapes depth, pacing and what the checks focus on.
 INTENTIONS = {"class": "a class or exam", "project": "a project", "work": "work or a job", "curiosity": "curiosity",
               "other": "something else"}

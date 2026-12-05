@@ -16,7 +16,9 @@ DOC_NAMES = {"study_guide": "study guide", "equation_sheet": "equation sheet"}
 def _source_lines(form: dict) -> list[str]:
     lines = []
     if form.get("subject"):
-        lines.append(f"Class or subject: {form['subject']}")
+        lines.append(f"Topic: {form['subject']}")
+    if form.get("area"):
+        lines.append(f"Area: {form['area']}")
     if form["book"]:
         lines.append(f"Textbook: {form['book']}" + (f", {form['edition']} edition" if form["edition"] else ""))
     if form["topics"]:
@@ -27,7 +29,7 @@ def _source_lines(form: dict) -> list[str]:
 def _new_doc(form: dict, request_id: str) -> str:
     kind = form["kind"]
     lines = [f"Make me a {DOC_NAMES[kind]} with the make-doc skill. I asked for it with the form on the worksheet page.",
-             *_source_lines(form), *_library_line(form)]
+             *_source_lines(form), *_upload_lines(form), *_library_line(form)]
     if kind == "study_guide":
         lines.append(f"Include example problems: {'yes' if form['examples'] else 'no'}")
         lines.append(f"Include plots and diagrams: {'yes' if form['figures'] else 'no'}")
@@ -41,11 +43,56 @@ def _new_doc(form: dict, request_id: str) -> str:
     return "\n".join(lines)
 
 
+def _uploaded(form: dict) -> str:
+    return ", ".join(f"{f['name']} (file id {f['id']})" for f in form.get("files") or [])
+
+
+def _upload_lines(form: dict) -> list[str]:
+    """Files uploaded with the form went into the library, so they're read and cited from there."""
+    if not form.get("files"):
+        return []
+    return [f"I uploaded these files with the form, and they're in my library now: {_uploaded(form)}. They're the source: "
+            "read the pages you need with library_read and cite them by file id. When you're done, index them with the "
+            "make-index skill."]
+
+
 def _library_line(form: dict) -> list[str]:
     if not form.get("library_class"):
         return []
-    return [f"Use my library for this class: {form['library_class']}. Start with library_overview for that class, then search and "
+    return [f"Use my library for this topic: {form['library_class']}. Start with library_overview for that topic, then search and "
             "read only the pages you need, and cite them. Use the outside web only for what the library doesn't cover."]
+
+
+QUIZ_STYLE_NAMES = {"mixed": "a mix of multiple choice and short answer", "multiple_choice": "multiple choice only",
+                    "short_answer": "short answer only"}
+
+
+def _new_quiz(form: dict, request_id: str) -> str:
+    lines = ["Make me a quiz with the make-quiz skill. I asked for it with the form on the worksheet page.",
+             *_source_lines(form)]
+    lines.append(f"Number of questions: {form['count']}")
+    lines.append(f"Question style: {QUIZ_STYLE_NAMES[form.get('style', 'mixed')]}")
+    lines.append(f"Difficulty: {form['difficulty']}")
+    if form["focus"]:
+        lines.append(f"What to focus on: {form['focus']}")
+    references = []
+    if form.get("library_class"):
+        references.append(f"every file in my library for the topic {form['library_class']} (library_overview, "
+                          "then library_search and library_read for the pages you need)")
+    if form.get("files"):
+        references.append("the files I uploaded with the form, now in my library: " + _uploaded(form))
+    if form["pages"]:
+        references.append("these files: " + ", ".join(form["pages"]))
+    if references:
+        lines.append("My references are " + "; and ".join(references) + ". Draw every question and answer from them, "
+                     "and cite the passage each one comes from. The server refuses any question that doesn't quote them, "
+                     "so don't use the web or general knowledge for content.")
+    if form.get("files"):
+        lines.append("When the quiz is made, index the uploaded files with the make-index skill.")
+    lines.append(f"Pass request_id \"{request_id}\" and difficulty \"{form['difficulty']}\" to create_set. "
+                 "Don't call open_worksheet, because my page is open and adds the quiz to its list by itself. "
+                 "If anything is unclear, ask me here in the terminal.")
+    return "\n".join(lines)
 
 
 def _new_index(form: dict, request_id: str) -> str:
@@ -60,7 +107,7 @@ def new_course(form: dict, request_id: str) -> str:
         lines.append(f"What I'm learning it for (pass as intention): {form['intention']}")
     for name, label in (("intention_details", "More about why"), ("end_goal", "By the end I want to be able to"),
                         ("background", "My background"), ("time_per_week", "Time I have each week"),
-                        ("materials", "Material I already have")):
+                        ("materials", "Material I already have"), ("area", "Area it belongs to (pass as area)")):
         if form.get(name):
             lines.append(f"{label}: {form[name]}")
     lines += _library_line(form)
@@ -100,10 +147,12 @@ def new_set(form: dict, request_id: str) -> str:
         return new_course(form, request_id)
     if form.get("kind") in COURSE_ASKS:
         return course_step(form, request_id)
+    if form.get("kind") == "quiz":
+        return _new_quiz(form, request_id)
     if form.get("kind", "worksheet") != "worksheet":
         return _new_doc(form, request_id)
     lines = ["Make me a new worksheet with the make-set skill. I asked for it with the form on the worksheet page.",
-             *_source_lines(form), *_library_line(form)]
+             *_source_lines(form), *_upload_lines(form), *_library_line(form)]
     lines.append(f"Number of problems, not counting the concept questions: {form['count']}")
     lines.append(f"Difficulty: {form['difficulty']}")
     if form["focus"]:

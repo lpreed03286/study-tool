@@ -1,6 +1,6 @@
 ---
 name: make-index
-description: Index files the student added to their class library, so later documents can find things without rereading them. Use when a request names library files to index.
+description: Index files the student added to their library, so later documents can find things without rereading them. Use when a request names library files to index.
 ---
 
 # Indexing library files
@@ -16,7 +16,7 @@ Each file's text is already saved and searchable, so the index only has to tell 
 3. Read only what you need to name the topics correctly. Use `library_read` on the table of contents, the first few pages and any pages the outline leaves unclear. Don't read everything, and for a long file such as a textbook, rely on the outline and a few samples.
 4. Call `library_save_index` with the following:
    - `summary`: one or two sentences on what the file is and what it covers.
-   - `topics`: `{"topic": "...", "pages": "12-18"}` entries, using the terms the class uses. Prefer about 5 to 25 for a typical file, with enough detail to find things.
+   - `topics`: `{"topic": "...", "pages": "12-18"}` entries, using the terms the material uses. Prefer about 5 to 25 for a typical file, with enough detail to find things.
    - `descriptions`: see below.
    - `request_id`, if the request names one.
 

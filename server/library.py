@@ -151,7 +151,7 @@ class Library:
     def _clean_details(details: dict) -> dict:
         clean = {key: str(details.get(key) or "").strip() for key in DETAILS}
         if not clean["class_name"] and not clean["class_number"]:
-            raise LibraryError("Give the class a name or a number.")
+            raise LibraryError("Give the topic a name.")
         return clean
 
     def add(self, source: Path, name: str, details: dict) -> dict:
@@ -332,6 +332,9 @@ class Library:
             self._write_overview(class_label(entry))
 
     # --- For Claude ----------------------------------------------------------
+
+    def in_class(self, class_name: str) -> list[dict]:
+        return self._files_in(class_name) if class_name.strip() else []
 
     def _files_in(self, class_name: str = "", file_id: str = "") -> list[dict]:
         if file_id:

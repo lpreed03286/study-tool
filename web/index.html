@@ -62,9 +62,14 @@
         <select id="home-filter">
           <option value="all">Everything</option>
           <option value="worksheet">Worksheets</option>
+          <option value="quiz">Quizzes</option>
           <option value="study_guide">Study guides</option>
           <option value="equation_sheet">Equation sheets</option>
+          <option value="course">Courses</option>
         </select>
+      </label>
+      <label id="home-topic-label">Topics
+        <select id="home-topic"><option value="">Grouped by topic</option><option value="*">One list</option></select>
       </label>
       <label id="home-sort-label">Sort by
         <select id="home-sort">
@@ -97,6 +102,7 @@
     </div>
   </header>
 
+  <aside id="system-notice" class="system-notice" role="status" hidden></aside>
   <main id="main"></main>
 
   <aside id="tools">
@@ -132,13 +138,17 @@
         <label>What to make
           <select id="new-kind">
             <option value="worksheet">Worksheet</option>
+            <option value="quiz">Quiz (any subject)</option>
             <option value="study_guide">Study guide</option>
             <option value="equation_sheet">Equation sheet</option>
             <option value="course">Course (experimental)</option>
           </select>
         </label>
-        <label class="not-course">Class or subject (optional) <input id="new-subject" type="text"></label>
+        <label class="not-course">Topic (optional) <input id="new-subject" type="text" list="new-topic-list" placeholder="MATH 201, Orbital mechanics, Spanish..."></label>
       </div>
+      <label>Area (optional) <input id="new-area" type="text" list="new-area-list" placeholder="Science, Languages, Work..."></label>
+      <datalist id="new-topic-list"></datalist>
+      <datalist id="new-area-list"></datalist>
       <div class="only-course">
         <p class="muted">Courses are experimental. Claude researches the topic, agrees a plan and syllabus with you in the terminal, then makes one section at a time.</p>
         <label>What do you want to learn? <textarea id="new-goal" rows="2" placeholder="Orbital mechanics"></textarea></label>
@@ -163,11 +173,11 @@
         </div>
       </div>
       <div class="form-pair book-pair not-course">
-        <label>Textbook <input id="new-book" type="text"></label>
+        <label>Textbook or main book (optional) <input id="new-book" type="text"></label>
         <label>Edition <input id="new-edition" type="text"></label>
       </div>
       <label class="not-course">Sections or topics <input id="new-topics" type="text" placeholder="5.1-5.3, or power series solutions"></label>
-      <div class="form-pair only-worksheet">
+      <div class="form-pair only-set">
         <label>Number of problems <input id="new-count" type="number" min="1" max="30" step="1" value="8"></label>
         <label>Difficulty
           <select id="new-difficulty">
@@ -178,7 +188,17 @@
           </select>
         </label>
       </div>
-      <label>Use my library (optional)
+      <div class="only-quiz">
+        <label>Question style
+          <select id="new-style">
+            <option value="mixed">Mixed</option>
+            <option value="multiple_choice">Multiple choice</option>
+            <option value="short_answer">Short answer</option>
+          </select>
+        </label>
+        <p class="muted">If you give reference files or a library class, every question is taken from them and quotes the passage it comes from.</p>
+      </div>
+      <label>Use my library files on (optional)
         <select id="new-library-class"><option value="">Don't use it</option></select>
       </label>
       <div class="only-guide form-checks">
@@ -187,7 +207,11 @@
       </div>
       <label class="not-course">What to focus on (optional) <textarea id="new-focus" rows="2"></textarea></label>
       <label class="only-worksheet">Your own problems, kept word for word (optional) <textarea id="new-typed" rows="2"></textarea></label>
-      <label class="not-course">Book pages: PDF or photo file paths, one per line (optional) <textarea id="new-pages" rows="2" placeholder="~/Documents/kreyszig-ch5.pdf"></textarea></label>
+      <label id="new-drop" class="drop-zone not-course">
+        <input id="new-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
+        <span id="new-drop-text">Reference files (optional): drop them here, or click to choose. They're added to your library too.</span>
+      </label>
+      <ul id="new-progress" class="upload-progress" hidden></ul>
       <p id="new-error" role="alert" hidden></p>
       <menu>
         <button id="new-cancel" type="button">Cancel</button>
@@ -204,18 +228,23 @@
         <span id="library-drop-text">Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine.</span>
       </label>
       <div class="form-pair book-pair">
-        <label>Class name <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations"></label>
-        <label>Number <input id="library-class-number" type="text" list="library-class-numbers" placeholder="MATH 201"></label>
+        <label>Topic <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations, Spanish, Home wiring"></label>
+        <label>Course code (optional) <input id="library-class-number" type="text" list="library-class-numbers" placeholder="MATH 201"></label>
       </div>
       <datalist id="library-class-names"></datalist>
       <datalist id="library-class-numbers"></datalist>
       <div class="form-pair">
-        <label>Subject <input id="library-subject" type="text" list="library-subjects" placeholder="Math, Physics..."></label>
+        <label>Area (optional) <input id="library-subject" type="text" list="library-subjects" placeholder="Science, Languages, Work..."></label>
         <label>Type
           <select id="library-doc-type">
-            <option>Lecture slides</option>
             <option>Notes</option>
-            <option>Textbook</option>
+            <option>Book or textbook</option>
+            <option>Article or paper</option>
+            <option>Lecture slides</option>
+            <option>Website or blog</option>
+            <option>Video or podcast notes</option>
+            <option>Manual or documentation</option>
+            <option>Practice questions</option>
             <option>Homework</option>
             <option>Exam or quiz</option>
             <option>Lab</option>

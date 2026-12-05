@@ -9,7 +9,7 @@ The tools are `mcp__math-worksheet__*`. Load them with ToolSearch if they aren't
 
 ## 1. Get the source
 
-If the student has a class library for this, start with `library_overview`, then use `library_search` and `library_read` for only the pages you need, rather than opening files. The make-doc skill's first step describes this.
+If the student has library files on this topic, start with `library_overview`, then use `library_search` and `library_read` for only the pages you need, rather than opening files. The make-doc skill's first step describes this.
 
 You need the book's name and edition, plus section numbers or topics. If the student attached a PDF or photos, read the sections from them and treat those pages as the source. Without them, use the book's standard content from general knowledge, and say that it is from memory.
 

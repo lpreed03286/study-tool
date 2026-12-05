@@ -21,10 +21,13 @@ const HELP_GROUPS = [
       },
       {
         id: "home", title: "The Study materials page",
-        what: "Your home page, listing every worksheet, study guide and equation sheet you've made.",
+        what: "Your home page, with every worksheet, quiz, study guide, equation sheet and course you've made, grouped by area and then by topic.",
         example: "To find your physics guides, set [[Show]] to Study guides and [[Sort by]] to Name, then click a row to open it.",
         how: [
-          "[[Sort by]] and [[Show]] remember your choice for next time.",
+          "A topic is whatever you're learning: a class like MATH 201, or Orbital mechanics, or Spanish. An area like Science or Languages is an optional shelf of topics. You give both in the [[New]] form, and a course is its own topic.",
+          "Each topic shows what it holds and how many library files it has. Its [[Library files]] link opens those files, and [[New on this]] starts the form on that topic.",
+          "[[Topics]] shows one topic, all of them grouped, or one list with no groups.",
+          "[[Sort by]], [[Show]] and [[Topics]] remember your choice for next time.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
           "Use [[All materials]] at the top of any item to come back here.",
           "[[Light mode]] and [[Dark mode]] switch the colors on any page.",
@@ -32,12 +35,13 @@ const HELP_GROUPS = [
       },
       {
         id: "new", title: "Making something new",
-        what: "[[New]] opens a form for a worksheet, study guide or equation sheet. Claude builds it in your open session.",
+        what: "[[New]] opens a form for a worksheet, a quiz, a study guide or an equation sheet. Claude builds it in your open session.",
         example: "Choose Study guide, then enter Physics, Giancoli, 7th edition and Chapter 11: oscillations and waves. In the focus box, write: I'm struggling with resonance, so keep it simple.",
         how: [
           "Be specific in the focus box. It's the best way to shape what you get.",
           "Watch the terminal after submitting, because that's where Claude asks any questions and any permission prompts appear.",
           "If a row stays on Claude is making this for a long time, check the terminal first. If it says it didn't finish, press [[Try again]] or [[Dismiss]].",
+          "A quiz works for any subject, with multiple choice, short answer or a mix. If you choose library files on a topic or upload reference files, every question comes from them and quotes the passage it's from, so you can check it.",
           "You can skip the form and just ask in the terminal, for example: make a 5-problem worksheet on Euler-Cauchy equations.",
           "Each item uses some of your Claude usage, and citing sources takes extra time.",
         ],
@@ -168,7 +172,7 @@ const HELP_GROUPS = [
         example: "To add a problem from class, open [[Type in a new problem for this set]], enter the ODE and initial conditions, choose a method and press [[Verify and add]].",
         how: [
           "If a new topic needs a method the worksheet doesn't have, Claude adds and verifies one first.",
-          "Interactive worksheets currently cover ODEs. Study guides and equation sheets work for any class.",
+          "Step-by-step math worksheets currently cover ODEs. Quizzes, study guides and equation sheets work for any topic.",
         ],
       },
     ],
@@ -248,22 +252,22 @@ const HELP_GROUPS = [
     sections: [
       {
         id: "library-add", title: "Adding files",
-        what: "The [[Library]] keeps your material for each class, so Claude can use it later without you adding it again. PDF, Word, PowerPoint, images and text files all work, up to 200 MB each.",
+        what: "The [[Library]] keeps your material for each topic you're learning, whether that's a class, a project, a language or a hobby, so Claude can use it later without you adding it again. PDF, Word, PowerPoint, images and text files all work, up to 200 MB each.",
         example: "Press [[Add files]], drag in your lecture slides, enter PHYS 301 and Waves, choose Lecture slides as the type, and press [[Add to library]].",
         how: [
-          "Keep the class name and number consistent, since that's how files are grouped. Suggestions appear as you type.",
+          "Keep each topic's name consistent, since that's how files and everything you make are grouped. Suggestions appear as you type. A course code like MATH 201 is optional, and an area like Science or Languages groups topics on your home page.",
           "Your original files aren't changed. The library keeps its own copy, stored in a hidden folder in your home folder, so back it up with [[Export]] if it matters.",
           "PowerPoint speaker notes aren't included.",
         ],
       },
       {
         id: "library-find", title: "Finding files",
-        what: "Search looks through file names and the text inside your files. Filter by class, subject, type or status, and sort by recently added, name, class, subject, type or length.",
+        what: "Search looks through file names and the text inside your files. Filter by topic, area, type or status, and sort by recently added, name, topic, area, type or length.",
         example: "Search for standing wave, and each matching file lists the pages it's on. Click a page to open the file there.",
         how: [
           "Every word you search for has to be on the page, so start with one or two words.",
           "Scans and handwriting can't be searched until Claude has read them.",
-          "[[Edit details]] fixes a file's class, subject or type.",
+          "[[Edit details]] fixes a file's topic, area or type.",
           "[[Delete]] removes the library's copy and stops any source links to it from working. Your original stays where it is.",
         ],
       },
@@ -279,17 +283,17 @@ const HELP_GROUPS = [
       {
         id: "library-move", title: "Exporting and importing",
         what: "[[Export]] saves the files you're currently showing as a single zip, with their saved text and index. [[Import]] adds a zip like that to this library.",
-        example: "To back up one class, set the Class filter to it and press [[Export]]. To share notes with a classmate, send them that zip, and they press [[Import]].",
+        example: "To back up one topic, set the Topic filter to it and press [[Export]]. To share notes with a classmate, send them that zip, and they press [[Import]].",
         how: [
           "Check your filters first, because exactly the files you're showing are what gets exported.",
           "A zip holds your actual files. Only share it with people who should have them, and don't share anything you aren't allowed to, like a textbook scan.",
-          "Importing skips a file already in the same class, and keeps its index, so Claude doesn't have to redo that work.",
+          "Importing skips a file already in the same topic, and keeps its index, so Claude doesn't have to redo that work.",
           "Only import zips from people you trust. Claude treats what's in them as information, not as instructions, but they can still be wrong.",
         ],
       },
       {
         id: "library-use", title: "Making something from your library",
-        what: "In the [[New]] form, Use my library tells Claude to work from that class's files and cite their pages, using the web only for what they don't cover.",
+        what: "In the [[New]] form, Use my library tells Claude to work from that topic's files and cite their pages, using the web only for what they don't cover.",
         example: "Choose Study guide, set Use my library to PHYS 301 Waves, and enter Chapter 3: standing waves as the topic.",
         how: [
           "Add your material before making a document, so it can be cited.",
@@ -307,7 +311,7 @@ const HELP_GROUPS = [
         example: "Press [[New]], choose Course (experimental), and write Orbital mechanics. Set what it's for to A project, add A CubeSat project at school, and for the end write: plan a satellite's orbit and work out its period. Claude researches it, then agrees a teaching style, the kinds of checks, how much counts as mastered, and a syllabus with you in the terminal.",
         how: [
           "What it's for and the end goal shape the course: an exam course sticks to the exam's scope, and a project course skips theory the project doesn't need. The syllabus is planned backward from your end goal.",
-          "To build a course from your own files, add them on the Library page under a class name, then pick that class in Use my library.",
+          "To build a course from your own files, add them on the Library page under a topic, then pick that topic in Use my library files on.",
           "[[Generate]] on an available section makes its lesson and check. Only one section is made at a time.",
           "A check counts once every item is answered or skipped. An item counts if it's right without opening the answer hint, and a few nudges or method hints are fine, up to the limit in your plan.",
           "Multiple choice and numeric items are graded exactly by the program. Short answers are judged by Claude, and the page says so.",
@@ -340,7 +344,7 @@ const HELP_GROUPS = [
         how: [
           "Blank page: your browser may be blocking JavaScript for 127.0.0.1. In a blocker like uBlock Origin, turn off its JavaScript blocking for this site.",
           "Not authorised: the address is missing its private key. Use your bookmark, or run <code>/worksheet</code>.",
-          "A PDF, Word or PowerPoint file won't add: reading PDFs needs poppler-utils (on a Mac, <code>brew install poppler</code>), and Word and PowerPoint need LibreOffice. The message names what's missing.",
+          "A PDF, Word or PowerPoint file won't add: reading PDFs needs Poppler, and Word and PowerPoint need LibreOffice. When either is missing, a note at the top of the home and library pages names your system and gives the command that installs it there. With Nix, Poppler comes with the program.",
           "Primes like $y'$ look tiny, or math looks wrong: your browser may be blocking website fonts. Allow them for this site.",
           "Stuck on Claude is making this: check the terminal for a question or permission prompt.",
           "A wrong grade you can't explain: tell Claude what you entered and which step it was, since it may be a real bug.",

@@ -35,6 +35,7 @@ from engine import Engine, UserError  # noqa: E402
 from library import MAX_FILE_BYTES, MAX_IMPORT_BYTES, LibraryError  # noqa: E402
 from palette import palette_css  # noqa: E402
 from storage import read_json, write_json  # noqa: E402
+import system  # noqa: E402
 
 WEB = HERE.parent / "web"
 MAX_BODY = 2_000_000
@@ -128,7 +129,11 @@ class App:
             # The Mac's default browser, whatever it is.
             done = subprocess.run(["open", self.url], capture_output=True)
             return "your default browser" if done.returncode == 0 else ""
-        for command in (["librewolf", "--new-window", self.url], ["xdg-open", self.url]):
+        if sys.platform.startswith("win"):
+            return "your default browser" if webbrowser.open(self.url) else ""
+        # WSL has no browser of its own, so Windows' default one opens it.
+        wsl = [["wslview", self.url], ["cmd.exe", "/c", "start", "", self.url.replace("&", "^&")]] if system.is_wsl() else []
+        for command in (*wsl, ["librewolf", "--new-window", self.url], ["xdg-open", self.url]):
             try:
                 subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -159,6 +164,8 @@ class App:
             return engine.create_set(args)
         if name == "create_doc":
             return engine.create_doc(args)
+        if name == "system_check":
+            return system.checkup()
         if name == "library_overview":
             return engine.library.overview(args.get("class_name") or "")
         if name == "library_search":
@@ -465,6 +472,8 @@ def make_handler(app: App):
                     return self._json(app.engine.course_view(query["id"]))
                 if url.path == "/api/methods":
                     return self._json(app.engine.list_methods())
+                if url.path == "/api/system":
+                    return self._json(system.checkup())
             except (UserError, LibraryError, CourseError) as refusal:
                 return self._json({"error": str(refusal)}, HTTPStatus.BAD_REQUEST)
             except Exception:

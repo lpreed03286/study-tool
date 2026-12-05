@@ -1167,9 +1167,17 @@ const SORTS = {
   recent: (a, b) => (b.last_opened || b.created_at) - (a.last_opened || a.created_at),
   newest: (a, b) => b.created_at - a.created_at,
   title: (a, b) => a.title.localeCompare(b.title),
-  progress: (a, b) => (a.problems ? a.done / a.problems : 1) - (b.problems ? b.done / b.problems : 1),
+  progress: (a, b) => finished(a) - finished(b),
 };
+const finished = (item) => (item.problems ? item.done / item.problems : item.sections ? item.done / item.sections : 1);
 const KIND_NAMES = { study_guide: "Study guide", equation_sheet: "Equation sheet" };
+// What each kind of thing on the home page is called, for a topic's summary line.
+const KIND_NOUNS = { worksheet: ["worksheet", "worksheets"], quiz: ["quiz", "quizzes"], study_guide: ["study guide", "study guides"],
+  equation_sheet: ["equation sheet", "equation sheets"], course: ["course", "courses"] };
+const homeKind = (item) => (item.phase ? "course" : item.kind || (item.quiz ? "quiz" : "worksheet"));
+// The same as topics.py's topic_key, so a topic groups however it's capitalised or punctuated.
+const topicKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const SUGGESTED_AREAS = ["Science", "Math", "Engineering", "Languages", "History", "Arts", "Tech", "Health", "Work", "Hobbies"];
 const COURSE_ASK_NAMES = { next_section: "Making section", retry_check: "Retry check for section",
   edit_syllabus: "Editing the syllabus", change_plan: "Changing the plan" };
 const isCourseRequest = (request) => request.form.kind === "course" || Boolean(COURSE_ASK_NAMES[request.form.kind]);
@@ -1190,6 +1198,7 @@ function setRow(set) {
   return el("a", { class: "set-row", href: setAddress(set.id), "data-set": set.id },
     el("div", { class: "info" },
       el("span", { class: "name", text: set.title }),
+      set.quiz && el("span", { class: "chip", text: "Quiz" }),
       DIFFICULTY_NAMES[set.difficulty] && el("span", { class: "chip", text: DIFFICULTY_NAMES[set.difficulty] }),
       el("div", { class: "muted", text: details })),
     el("div", { class: "status" },
@@ -1233,16 +1242,78 @@ function renderHome(library) {
   home.waiting = waiting;
 
   const shown = $("home-filter").value;
-  const items = [...library.sets, ...library.docs].filter((item) => shown === "all" || (item.kind || "worksheet") === shown);
+  const everything = [...library.sets, ...library.docs, ...(library.courses || [])];
+  fillTopicPicker(everything, library.topics || []);
+  const view = $("home-topic").value;
+  const items = everything.filter((item) => (shown === "all" || homeKind(item) === shown)
+    && (!view || view === "*" || topicKey(item.topic) === view));
   items.sort(SORTS[$("home-sort").value] || SORTS.recent);
   // Indexing has its own status on the Library page.
   const made = library.requests.filter((request) => request.form.kind !== "index" && !isCourseRequest(request));
-  const rows = [...made.map(requestRow), ...items.map((item) => (item.kind ? docRow(item) : setRow(item)))];
+  const listed = view === "*" ? items.map(homeRow) : topicGroups(items, shown === "all" ? library.topics || [] : [], view);
+  const rows = [...made.map(requestRow), ...listed];
   const empty = shown === "all" ? "Nothing here yet. Press New to make your first one." : "None of these yet. Press New to make one.";
   $("main").replaceChildren(...(rows.length ? rows : [el("p", { class: "muted", text: empty })]));
 
   clearTimeout(home.pollTimer);
   if (waiting.size) home.pollTimer = setTimeout(() => loadHome().catch((error) => toast(error.message)), POLL_MS);
+}
+
+function homeRow(item) {
+  if (item.phase) return courseRow(item);
+  return item.kind ? docRow(item) : setRow(item);
+}
+
+function fillTopicPicker(items, shelves) {
+  const picker = $("home-topic");
+  const names = new Map();
+  for (const { topic } of [...items, ...shelves]) if (topicKey(topic) && !names.has(topicKey(topic))) names.set(topicKey(topic), topic);
+  const current = picker.value || recall("worksheet-topic") || "";
+  const sorted = [...names].sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
+  picker.replaceChildren(el("option", { value: "", text: "Grouped by topic" }), el("option", { value: "*", text: "One list" }),
+    ...sorted.map(([key, name]) => el("option", { value: key, text: name })));
+  picker.value = current === "*" || names.has(current) ? current : "";
+}
+
+// Everything grouped under its area, then its topic, with each topic's library files counted.
+function topicGroups(items, shelves, only) {
+  const groups = new Map();
+  const group = (topic, area) => {
+    const key = topicKey(topic);
+    if (!groups.has(key)) groups.set(key, { key, topic: topic || "", area: "", items: [], files: 0 });
+    const found = groups.get(key);
+    if (!found.area && area) found.area = area;
+    return found;
+  };
+  for (const item of items) group(item.topic, item.area).items.push(item);
+  for (const shelf of shelves) if (!only || topicKey(shelf.topic) === only) group(shelf.topic, shelf.area).files = shelf.files;
+  const areas = new Map();
+  for (const found of groups.values()) {
+    if (!areas.has(found.area)) areas.set(found.area, []);
+    areas.get(found.area).push(found);
+  }
+  const showAreas = [...areas.keys()].some(Boolean);
+  const order = [...areas.keys()].sort((a, b) => (!a) - (!b) || a.localeCompare(b));
+  return order.flatMap((area) => [
+    showAreas && el("h2", { class: "area-heading", text: area || "No area" }),
+    ...areas.get(area).sort((a, b) => (!a.key) - (!b.key) || a.topic.localeCompare(b.topic, undefined, { numeric: true })).map(topicGroup),
+  ].filter(Boolean));
+}
+
+function topicGroup(found) {
+  const counts = {};
+  for (const item of found.items) counts[homeKind(item)] = (counts[homeKind(item)] || 0) + 1;
+  const parts = Object.entries(KIND_NOUNS).filter(([kind]) => counts[kind]).map(([kind, [one, many]]) => `${counts[kind]} ${counts[kind] === 1 ? one : many}`);
+  if (found.files) parts.push(`${found.files} library file${found.files === 1 ? "" : "s"}`);
+  const files = found.files && el("a", { href: `?${new URLSearchParams({ token: TOKEN, library: "1", topic: found.topic })}`, text: "Library files" });
+  return el("section", { class: "topic-group", "data-topic": found.key },
+    el("div", { class: "topic-head" },
+      el("h3", { text: found.topic || "No topic" }),
+      el("span", { class: "muted", text: parts.join(" \u00b7 ") }),
+      el("span", { class: "spacer" }),
+      files,
+      found.key && el("button", { type: "button", text: "New on this", onclick: () => openNewForm({ topic: found.topic, area: found.area }) })),
+    ...found.items.map(homeRow));
 }
 
 async function loadHome() {
@@ -1266,15 +1337,25 @@ async function afterRequest(library) {
   return renderHome(library);
 }
 
-function openNewForm() {
+function openNewForm(preset = {}) {
   $("new-form").reset();
   $("new-error").hidden = true;
+  delete $("new-library-class").dataset.touched;
+  newUpload.chosen = [];
+  showNewFiles();
+  $("new-progress").hidden = true;
   const latest = home.library ? [...home.library.sets, ...home.library.docs].sort(SORTS.newest)[0] : null;
   if (latest && latest.textbook) {
     $("new-book").value = latest.textbook.name || "";
     $("new-edition").value = latest.textbook.edition || "";
   }
-  $("new-subject").value = (latest && latest.subject) || "";
+  $("new-subject").value = (latest && (latest.topic || latest.subject)) || "";
+  $("new-area").value = (latest && latest.area) || "";
+  if (preset.topic) {
+    $("new-subject").value = preset.topic;
+    $("new-area").value = preset.area || "";
+  }
+  fillTopicSuggestions();
   if (COURSES_PAGE) $("new-kind").value = "course";
   showKindFields();
   fillLibraryClasses();
@@ -1282,17 +1363,97 @@ function openNewForm() {
   $($("new-kind").value === "course" ? "new-goal" : "new-topics").focus();
 }
 
+// Files dropped on the New form, and each library class's details, so they can be filed with it.
+const newUpload = { chosen: [], classes: {} };
+const NEW_DROP_TEXT = "Reference files (optional): drop them here, or click to choose. They're added to your library too.";
+
+function showNewFiles() {
+  const count = newUpload.chosen.length;
+  $("new-drop-text").textContent = count
+    ? `${count} file${count === 1 ? "" : "s"} chosen: ${newUpload.chosen.map((file) => file.name).join(", ")}`
+    : NEW_DROP_TEXT;
+}
+
+// Saves the chosen files to the library under the chosen class, or the subject, and returns their ids.
+async function uploadNewFiles() {
+  if (!newUpload.chosen.length) return [];
+  const chosenClass = $("new-library-class").value;
+  const subject = $("new-subject").value.trim();
+  const details = chosenClass
+    ? { ...newUpload.classes[chosenClass], doc_type: "Reference" }
+    : { class_name: subject, subject: $("new-area").value.trim(), doc_type: "Reference" };
+  if (!details.class_name && !details.class_number) {
+    throw new Error("Give the topic, or choose library files on a topic, so your files can be filed in your library.");
+  }
+  const progress = $("new-progress");
+  progress.hidden = false;
+  progress.replaceChildren();
+  const ids = [];
+  for (const file of newUpload.chosen) {
+    const row = el("li", { text: `${file.name}: saving and reading...` });
+    progress.append(row);
+    try {
+      const entry = await uploadOne(file, details);
+      ids.push(entry.id);
+      row.textContent = `${file.name}: ${entry.duplicate ? "already in your library" : "added to your library"}.`;
+    } catch (error) {
+      row.textContent = `${file.name}: ${error.message}`;
+      row.className = "failed";
+      throw new Error(`${file.name} couldn't be added, so nothing was asked for. ${error.message}`);
+    }
+  }
+  return ids;
+}
+
+// Known topics and areas, so the same topic is typed the same way each time.
+function topicAreas() {
+  const areas = new Map();
+  const library = home.library || {};
+  for (const item of [...(library.sets || []), ...(library.docs || []), ...(library.courses || []), ...(library.topics || [])]) {
+    if (topicKey(item.topic) && item.area && !areas.has(topicKey(item.topic))) areas.set(topicKey(item.topic), item.area);
+  }
+  return areas;
+}
+
+function fillTopicSuggestions() {
+  const library = home.library || {};
+  const topics = new Set([...(library.known_topics || []), ...[...(library.sets || []), ...(library.docs || [])].map((item) => item.topic).filter(Boolean)]);
+  $("new-topic-list").replaceChildren(...[...topics].sort().map((value) => el("option", { value })));
+  const areas = new Set([...(library.areas || []), ...SUGGESTED_AREAS]);
+  $("new-area-list").replaceChildren(...[...areas].map((value) => el("option", { value })));
+}
+
+function topicTyped() {
+  const known = topicAreas().get(topicKey($("new-subject").value));
+  if (known && !$("new-area").value.trim()) $("new-area").value = known;
+  matchLibraryTopic();
+}
+
+// The library files on the topic being typed are offered without a second choice.
+function matchLibraryTopic() {
+  const select = $("new-library-class");
+  const wanted = topicKey($("new-subject").value);
+  const match = [...select.options].find((option) => option.value && topicKey(option.value) === wanted);
+  if (match && !select.dataset.touched) select.value = match.value;
+}
+
 async function fillLibraryClasses() {
   try {
     const { files } = await api("/api/files");
+    for (const file of files) {
+      if (!newUpload.classes[file.class]) newUpload.classes[file.class] = { class_name: file.class_name, class_number: file.class_number, subject: file.subject };
+    }
     const classes = [...new Set(files.map((file) => file.class))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     $("new-library-class").replaceChildren(el("option", { value: "", text: "Don't use it" }), ...classes.map((name) => el("option", { value: name, text: name })));
+    matchLibraryTopic();
   } catch { /* The form still works without it. */ }
 }
 
 function showKindFields() {
   const kind = $("new-kind").value;
   for (const node of document.querySelectorAll(".only-worksheet")) node.hidden = kind !== "worksheet";
+  for (const node of document.querySelectorAll(".only-set")) node.hidden = kind !== "worksheet" && kind !== "quiz";
+  for (const node of document.querySelectorAll(".only-quiz")) node.hidden = kind !== "quiz";
   for (const node of document.querySelectorAll(".only-guide")) node.hidden = kind !== "study_guide";
   for (const node of document.querySelectorAll(".only-course")) node.hidden = kind !== "course";
   for (const node of document.querySelectorAll(".not-course")) node.hidden = kind === "course";
@@ -1303,12 +1464,14 @@ async function submitNewForm(event) {
   $("new-submit").disabled = true;
   $("new-error").hidden = true;
   try {
+    const files = $("new-kind").value === "course" ? [] : await uploadNewFiles();
     const form = {
-      kind: $("new-kind").value, subject: $("new-subject").value, library_class: $("new-library-class").value,
+      files,
+      kind: $("new-kind").value, subject: $("new-subject").value, area: $("new-area").value, library_class: $("new-library-class").value,
       examples: $("new-examples").checked, figures: $("new-figures").checked,
       book: $("new-book").value, edition: $("new-edition").value, topics: $("new-topics").value,
-      count: $("new-count").value, difficulty: $("new-difficulty").value,
-      focus: $("new-focus").value, typed: $("new-typed").value, pages: $("new-pages").value,
+      count: $("new-count").value, difficulty: $("new-difficulty").value, style: $("new-style").value,
+      focus: $("new-focus").value, typed: $("new-typed").value,
       goal: $("new-goal").value, background: $("new-background").value, time_per_week: $("new-time").value,
       intention: $("new-intention").value, intention_details: $("new-intention-details").value, end_goal: $("new-end-goal").value,
       materials: $("new-materials").value,
@@ -1339,10 +1502,35 @@ function setupHome() {
     renderHome(home.library);
   });
   $("new-kind").addEventListener("change", showKindFields);
+  $("new-subject").addEventListener("change", topicTyped);
+  $("new-library-class").addEventListener("change", () => { $("new-library-class").dataset.touched = "1"; });
+  try { $("home-topic").value = localStorage.getItem("worksheet-topic") || ""; } catch { /* Grouped, the default. */ }
+  $("home-topic").addEventListener("change", () => {
+    remember("worksheet-topic", $("home-topic").value);
+    if (home.library) renderHome(home.library);
+  });
+  $("new-files").addEventListener("change", (event) => {
+    newUpload.chosen = [...event.target.files];
+    showNewFiles();
+  });
+  const newDrop = $("new-drop");
+  for (const name of ["dragenter", "dragover"]) {
+    newDrop.addEventListener(name, (event) => {
+      event.preventDefault();
+      newDrop.classList.add("dragging");
+    });
+  }
+  newDrop.addEventListener("dragleave", () => newDrop.classList.remove("dragging"));
+  newDrop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    newDrop.classList.remove("dragging");
+    newUpload.chosen = [...event.dataTransfer.files];
+    showNewFiles();
+  });
   $("library-link").href = `?${new URLSearchParams({ token: TOKEN, library: "1" })}`;
   $("courses-link").href = coursesAddress();
   $("help-link").href = `?${new URLSearchParams({ token: TOKEN, help: "1" })}`;
-  $("new-set").addEventListener("click", openNewForm);
+  $("new-set").addEventListener("click", () => openNewForm());
   $("new-cancel").addEventListener("click", () => $("new-dialog").close());
   $("new-form").addEventListener("submit", submitNewForm);
 }
@@ -1761,7 +1949,7 @@ const LIBRARY_SORTS = {
   pages: (a, b) => b.pages - a.pages,
 };
 const LIBRARY_FILTERS = [
-  ["class", "Class", (file) => file.class], ["subject", "Subject", (file) => file.subject],
+  ["class", "Topic", (file) => file.class], ["subject", "Area", (file) => file.subject],
   ["doc_type", "Type", (file) => file.doc_type], ["status", "Status", (file) => libraryStatus(file).word],
 ];
 const shelf = { files: [], shown: [], query: "", hits: null, pollTimer: null, searchTimer: null, editing: null, chosen: [] };
@@ -1786,7 +1974,11 @@ function renderLibrary() {
     const current = select.value;
     const values = [...new Set(shelf.files.map(read).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     select.replaceChildren(el("option", { value: "", text: "All" }), ...values.map((value) => el("option", { value, text: value })));
-    select.value = values.includes(current) ? current : "";
+    // A topic's Library files link on the home page opens on that topic.
+    const arrived = key === "class" && !select.dataset.seen && params.get("topic");
+    const wanted = arrived ? values.find((value) => topicKey(value) === topicKey(arrived)) || current : current;
+    select.dataset.seen = "1";
+    select.value = values.includes(wanted) ? wanted : "";
   }
   const hitsByFile = new Map();
   for (const hit of shelf.hits || []) {
@@ -1805,7 +1997,7 @@ function renderLibrary() {
   const count = $("main").querySelector(".library-count");
   count.textContent = shelf.files.length ? `Showing ${shown.length} of ${shelf.files.length} files` : "";
   list.replaceChildren(...(shown.length ? shown.map((file) => libraryRow(file, hitsByFile.get(file.id) || []))
-    : [el("p", { class: "muted", text: shelf.files.length ? "Nothing matches these filters." : "Nothing here yet. Press Add files to start with one of your classes." })]));
+    : [el("p", { class: "muted", text: shelf.files.length ? "Nothing matches these filters." : "Nothing here yet. Press Add files to start with something you're learning." })]));
 
   clearTimeout(shelf.pollTimer);
   if (shelf.files.some((file) => file.indexing)) shelf.pollTimer = setTimeout(() => loadLibrary().catch((error) => toast(error.message)), POLL_MS);
@@ -1850,7 +2042,7 @@ function buildLibraryFilters() {
     remember("worksheet-library-sort", sort.value);
     renderLibrary();
   } }, el("option", { value: "recent", text: "Recently added" }), el("option", { value: "name", text: "File name" }),
-  el("option", { value: "class", text: "Class name or number" }), el("option", { value: "subject", text: "Subject" }),
+  el("option", { value: "class", text: "Topic" }), el("option", { value: "subject", text: "Area" }),
   el("option", { value: "type", text: "Type" }), el("option", { value: "pages", text: "Longest first" }));
   sort.value = libraryChoice("sort", "recent");
   const box = el("div", { class: "library-filters" }, el("label", { class: "grow" }, document.createTextNode("Search"), search), ...selects,
@@ -1964,7 +2156,7 @@ async function submitLibraryForm(event) {
   event.preventDefault();
   const details = libraryDetails();
   $("library-error").hidden = true;
-  if (!details.class_name && !details.class_number) return libraryError("Give the class a name or a number.");
+  if (!details.class_name && !details.class_number) return libraryError("Give the topic a name.");
   if (shelf.editing) {
     try {
       shelf.files = (await api("/api/action", { method: "POST", body: JSON.stringify({ action: "library_update", id: shelf.editing.id, details }) })).files;
@@ -2277,7 +2469,27 @@ function startHelp() {
     ...HELP_GROUPS.flatMap((group) => [el("h2", { class: "help-group", text: group.title }), ...group.sections.map(helpSection)]));
 }
 
+// Says once which optional programs this computer is missing, with the command that installs them here.
+async function showSystemNotice() {
+  let check;
+  try { check = await api("/api/system"); } catch { return; }
+  const missing = check.tools.filter((tool) => !tool.found);
+  const key = `worksheet-system-${missing.map((tool) => tool.id).join(",")}`;
+  if ((!missing.length && !check.notes.length) || recall(key) === "dismissed") return;
+  const box = $("system-notice");
+  box.replaceChildren(
+    el("p", {}, el("strong", { text: `On ${check.system}: ` }),
+      document.createTextNode(missing.length ? "a few optional programs are missing. Everything else works without them." : "")),
+    ...missing.map((tool) => el("p", {}, document.createTextNode(`${tool.name}, for ${tool.for.toLowerCase()}: `),
+      tool.install ? el("code", { text: tool.install }) : el("a", { href: tool.download, target: "_blank", rel: "noopener noreferrer", text: "download it" }))),
+    ...check.notes.map((note) => el("p", { text: note })),
+    el("p", {}, document.createTextNode("After installing, run /worksheet again."),
+      el("button", { type: "button", text: "Hide", onclick: () => { remember(key, "dismissed"); box.hidden = true; } })));
+  box.hidden = false;
+}
+
 async function start() {
+  if (!HELP_PAGE && !DOC_ID && !state.setId) showSystemNotice();
   try {
     if (HELP_PAGE) {
       startHelp();

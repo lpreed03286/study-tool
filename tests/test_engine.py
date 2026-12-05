@@ -591,3 +591,131 @@ def test_questions_are_only_for_study_guides_and_real_documents(world):
         engine.ask_doc(sheet, 0, "Why?")
     with pytest.raises(UserError, match="document name"):
         engine.doc_questions("../sets/x")
+
+
+# --- Quizzes from the student's references ----------------------------------
+
+NOTES = ("The Thirteenth Amendment abolished slavery in the United States in 1865. "
+         "The Freedmen's Bureau helped formerly enslaved people find work, schooling and food after the war.")
+
+
+def add_notes(engine, tmp_path, text=NOTES, class_name="HIST 201"):
+    (tmp_path / "notes.txt").write_text(text)
+    return engine.library.add(tmp_path / "notes.txt", "notes.txt", {"class_name": class_name, "doc_type": "Notes"})
+
+
+def quiz_item(**extra):
+    return {"kind": "multiple_choice", "prompt": "Which amendment abolished slavery?", "objective": "Amendments",
+            "options": ["Thirteenth", "Fourteenth", "Fifteenth"], "correct": 0,
+            "nudge": "The first of the three.", "method_hint": "In order.", **extra}
+
+
+def quiz(items, **extra):
+    return {"title": "HIST quiz", "textbook": {"name": "HIST 201"},
+            "problems": [{"statement": "\\text{Reconstruction}", "method": "course_items", "section": "Week 3",
+                          "topic": "Reconstruction", "items": items}], **extra}
+
+
+def test_a_quiz_from_references_needs_a_quote_from_them(world, tmp_path):
+    engine, _ = world
+    notes = add_notes(engine, tmp_path)
+    cite = {"title": "Notes", "library": notes["id"], "page": 1,
+            "quote": "The Thirteenth Amendment abolished slavery in the United States"}
+    made = engine.create_set(quiz([quiz_item(sources=[cite])], references=[{"library_class": "HIST 201"}]))
+    assert made["created"], made
+    assert made["grounding"] == {"questions": 1, "quote_found": 1, "not_checkable": 0}
+    saved = engine.load_set(made["set"])
+    assert saved["references"] == [{"kind": "library", "id": notes["id"], "name": "notes.txt"}]
+    assert saved["problems"][0]["plan"]["steps"][0]["sources"][0]["status"] == "confirmed"
+
+
+@pytest.mark.parametrize("extra, words", [
+    ({"own_words": True}, "doesn't cite the student's references"),
+    ({"sources": [{"title": "Notes", "library": "elsewhere", "page": 1, "quote": "abolished slavery in the United States"}]},
+     "doesn't cite the student's references"),
+    ({"sources": "LIB"}, "the quote isn't on"),
+])
+def test_a_quiz_item_from_memory_or_a_made_up_quote_is_refused(world, tmp_path, extra, words):
+    engine, _ = world
+    notes = add_notes(engine, tmp_path)
+    if extra.get("sources") == "LIB":
+        extra = {"sources": [{"title": "Notes", "library": notes["id"], "page": 1,
+                              "quote": "The Fourteenth Amendment abolished slavery everywhere"}]}
+    made = engine.create_set(quiz([quiz_item(**extra)], references=[{"library": notes["id"]}]))
+    assert not made["created"]
+    assert words in made["failed"][0]["reason"]
+    assert engine.list_sets() == []
+
+
+def test_check_item_quotes_are_checked_even_without_references(world, tmp_path):
+    engine, _ = world
+    notes = add_notes(engine, tmp_path)
+    wrong = {"title": "Notes", "library": notes["id"], "page": 1, "quote": "slavery ended in 1870 by treaty"}
+    made = engine.create_set(quiz([quiz_item(sources=[wrong])]))
+    assert not made["created"] and "the quote isn't on" in made["failed"][0]["reason"]
+    assert engine.create_set(quiz([quiz_item(own_words=True)]))["created"]
+
+
+def test_a_quiz_asked_for_on_the_page_keeps_to_its_library_class(world, tmp_path):
+    engine, claude = world
+    add_notes(engine, tmp_path)
+    engine.request_set({"kind": "quiz", "library_class": "HIST 201", "count": 5, "style": "multiple_choice"})
+    request = engine._load_requests()[0]
+    assert "make-quiz" in claude.asks[-1]["text"] and "HIST 201" in claude.asks[-1]["text"]
+    made = engine.create_set(quiz([quiz_item(own_words=True)], request_id=request["id"]))
+    assert not made["created"] and "doesn't cite the student's references" in made["failed"][0]["reason"]
+
+
+@pytest.mark.parametrize("form, words", [
+    ({"kind": "quiz"}, "Give the topics, upload your reference files or choose a library class"),
+    ({"kind": "quiz", "topics": "WWI", "style": "essay"}, "Question style"),
+])
+def test_a_quiz_form_needs_something_to_ask_about(world, form, words):
+    engine, _ = world
+    with pytest.raises(UserError, match=words):
+        engine.request_set(form)
+
+
+# --- Topics and areas ------------------------------------------------------------
+
+
+def test_everything_is_filed_under_a_topic_and_its_area(world, tmp_path):
+    engine, _ = world
+    add_notes(engine, tmp_path, class_name="Spanish")
+    engine.library.update(engine.library.in_class("Spanish")[0]["id"], {"class_name": "Spanish", "subject": "Languages", "doc_type": "Notes"})
+    engine.request_set({"kind": "quiz", "subject": "Orbital mechanics", "area": "Science", "topics": "Kepler's laws"})
+    request = engine._load_requests()[-1]
+    item = quiz_item(own_words=True)
+    orbital = engine.create_set(quiz([item], request_id=request["id"]))["set"]
+    spanish = engine.create_set(quiz([item], topic="spanish"))["set"]
+    loose = engine.create_set({**quiz([item]), "textbook": {}})["set"]
+
+    view = engine.home_view()
+    filed = {s["id"]: (s["topic"], s["area"], s["quiz"]) for s in view["sets"]}
+    assert filed[orbital] == ("Orbital mechanics", "Science", True)
+    assert filed[spanish] == ("spanish", "Languages", True)  # The library's area, matched however it's capitalised.
+    assert filed[loose] == ("", "", True)
+    assert view["topics"] == [{"topic": "Spanish", "area": "Languages", "files": 1}]
+    assert {"Orbital mechanics", "Spanish"} <= set(view["known_topics"])
+    assert {"Science", "Languages"} <= set(view["areas"])
+
+
+def test_a_course_is_its_own_topic_and_its_parts_file_under_it(world):
+    engine, _ = world
+    engine.request_set({"kind": "course", "goal": "Learn to sail", "area": "Hobbies"})
+    request = engine._load_requests()[-1]
+    assert "Area it belongs to (pass as area): Hobbies" in engine.emit.asks[-1]["text"]
+    course = engine.course_create({"goal": "Learn to sail", "title": "Sailing", "request_id": request["id"]})
+    view = engine.home_view()
+    assert [(c["topic"], c["area"]) for c in view["courses"]] == [("Sailing", "Hobbies")]
+    assert course["course"] in [c["id"] for c in view["courses"]]
+
+
+def test_older_sets_and_guides_without_a_topic_use_their_book_or_subject(world):
+    engine, _ = world
+    set_id = make_set(engine)
+    path = engine._set_path(set_id)
+    saved = json.loads(path.read_text())
+    saved.pop("topic"), saved.pop("area")
+    path.write_text(json.dumps(saved))
+    assert engine.home_view()["sets"][0]["topic"] == BOOK["name"]

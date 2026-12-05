@@ -15,7 +15,7 @@ For anything shared with other documents, follow the other skills instead of rep
 
 ## 2. Intake
 
-The request gives a goal, and maybe what it's for (`intention`: `class`, `project`, `work`, `curiosity` or `other`, with `intention_details`), what they want to be able to do by the end (`end_goal`), a background, time per week, material they have, and a library class. A single sentence is enough to start.
+The request gives a goal, and maybe what it's for (`intention`: `class`, `project`, `work`, `curiosity` or `other`, with `intention_details`), what they want to be able to do by the end (`end_goal`), a background, time per week, material they have, a library topic, and an `area` (pass it to `course_create`). A single sentence is enough to start.
 
 If it's too thin to research, such as "physics" with nothing else, ask at most 3 short questions in the terminal. Ask what it's for, what they want to be able to do by the end, and what they already know. Otherwise go ahead.
 
@@ -32,7 +32,7 @@ The intention and end goal shape everything after this:
 
 The student's intake is usually thin, so this step is where the course gets its shape.
 
-- If they named a library class, start there, as make-doc step 1 describes. Their own material comes first.
+- If they named a library topic, start there, as make-doc step 1 describes. Their own material comes first.
 - Then use WebSearch and WebFetch for how the topic is usually taught: university course pages, open textbooks such as OpenStax, and standards bodies. Prefer two or three solid sources over many thin ones.
 - Every source has to be a page you opened in this session, with a quote copied word for word, as make-doc step 6 says. Never cite a URL from memory.
 
