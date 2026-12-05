@@ -53,18 +53,31 @@
   <noscript><div id="noscript-error">This page needs JavaScript, and it's blocked for 127.0.0.1. In uBlock Origin, open its panel on this page and turn off the JavaScript blocking switch, then reload.</div></noscript>
   <header id="top">
     <div id="title-row">
-      <nav id="page-tabs" aria-label="Pages">
-        <a data-tab="dashboard" href="?">Dashboard</a>
-        <a data-tab="everything" href="?">Everything</a>
-        <a data-tab="library" href="?">Library</a>
-        <a data-tab="courses" href="?">Courses</a>
-        <a data-tab="help" href="?">Help</a>
-      </nav>
-      <a id="home-link" href="?">Dashboard</a>
+      <div class="bar-left">
+        <nav id="page-tabs" aria-label="Pages">
+          <a data-tab="dashboard" href="?">Dashboard</a>
+          <a data-tab="everything" href="?">Everything</a>
+          <a data-tab="library" href="?">Library</a>
+          <a data-tab="courses" href="?">Courses</a>
+          <a data-tab="help" href="?">Help</a>
+        </nav>
+        <a id="home-link" href="?">Dashboard</a>
+        <select id="set-picker" aria-label="Worksheet set"></select>
+        <span id="book"></span>
+      </div>
       <h1 id="home-title">Dashboard</h1>
-      <select id="set-picker" aria-label="Worksheet set"></select>
-      <span id="book"></span>
-      <span id="spacer"></span>
+      <div class="bar-right">
+        <button id="new-set" type="button" class="primary">New</button>
+        <button id="library-export" type="button">Export</button>
+        <button id="library-add" type="button" class="primary">Add files</button>
+        <button id="ref-toggle" type="button" aria-expanded="false" aria-controls="ref-panel" hidden>Quick reference</button>
+        <button id="doc-print" type="button">Print or save as PDF</button>
+        <span id="timer" hidden></span>
+        <label id="exam-toggle-label"><input type="checkbox" id="exam-toggle"> Exam mode</label>
+        <button id="theme-toggle" type="button" class="icon-button"></button>
+      </div>
+    </div>
+    <div id="filter-row">
       <label id="home-filter-label">Show
         <select id="home-filter">
           <option value="all">Everything</option>
@@ -86,14 +99,6 @@
           <option value="progress">Least finished</option>
         </select>
       </label>
-      <button id="new-set" type="button" class="primary">New</button>
-      <button id="library-export" type="button">Export</button>
-      <button id="library-add" type="button" class="primary">Add files</button>
-      <button id="ref-toggle" type="button" aria-expanded="false" aria-controls="ref-panel" hidden>Quick reference</button>
-      <button id="doc-print" type="button">Print or save as PDF</button>
-      <span id="timer" hidden></span>
-      <button id="theme-toggle" type="button"></button>
-      <label id="exam-toggle-label"><input type="checkbox" id="exam-toggle"> Exam mode</label>
     </div>
     <nav id="tabs" role="tablist" aria-label="Problems"></nav>
     <div id="fade-row">

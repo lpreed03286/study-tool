@@ -68,15 +68,32 @@ body {
   padding: 10px 16px 0;
 }
 
-#title-row, #fade-row {
+#fade-row, #filter-row {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-#spacer { flex: 1; }
-#theme-toggle { font-size: 14px; padding: 2px 10px; }
+/* Tabs and the worksheet's picker on the left, the page's name in the middle, actions on the right. */
+#title-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.bar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+#home-title { text-align: center; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  #title-row { grid-template-columns: minmax(0, 1fr) auto; }
+  #home-title { grid-row: 2; grid-column: 1 / -1; max-width: none; }
+}
+/* The list's menus sit on their own row, so the bar looks the same at any width. */
+#filter-row { display: none; padding: 8px 0 0; }
+#filter-row label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#filter-row select { max-width: 200px; }
+/* Kept in the bar, just not shown, so the worksheet's controls stay on the right. */
+:root[data-page="worksheet"] #home-title { visibility: hidden; }
+#book { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-page="materials"] #filter-row { display: flex; }
+.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; }
+.icon-button svg { width: 18px; height: 18px; }
 #book { color: var(--muted); font-size: 14px; }
 
 select, input[type="number"], input[type="text"], input[type="search"], textarea, button {
@@ -295,12 +312,11 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 :root[data-page="course"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="worksheet"]) #home-link,
 :root[data-page="worksheet"] #page-tabs,
-:root:is([data-page="home"], [data-page="library"], [data-page="courses"], [data-page="help"]) #home-title { display: none !important; }
-:root[data-page="worksheet"] :is(#home-title, #home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print) { display: none !important; }
+:root[data-page="worksheet"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print) { display: none !important; }
 .button-link { font-size: 15px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 .button-link:hover { border-color: var(--accent); }
 :root:not([data-page="worksheet"]) #top { padding-bottom: 10px; }
-#home-title { margin: 0; font-size: 18px; }
+#home-title { margin: 0; font-size: 19px; }
 #home-link { font-size: 14px; color: var(--accent); white-space: nowrap; }
 #home-sort-label, #home-filter-label, #home-topic-label { font-size: 14px; color: var(--muted); }
 #home-sort, #home-filter, #home-topic { color: var(--ink); }

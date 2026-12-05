@@ -41,7 +41,7 @@ const HELP_GROUPS = [
           "[[Sort by]], [[Show]] and [[Topics]] remember your choice for next time.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
           "A topic card on the dashboard opens this page on just that topic.",
-          "[[Light mode]] and [[Dark mode]] switch the colors on any page.",
+          "The sun and moon button at the top right switches between light and dark colors on any page.",
         ],
       },
       {

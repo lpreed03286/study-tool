@@ -1424,7 +1424,7 @@ def test_the_tabs_switch_between_pages_from_anywhere(server, home):
     assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Everything"
     home.locator("#page-tabs [data-tab='library']").click()
     home.locator(".library-filters").wait_for()
-    assert home.title() == "My library" and "library=1" in home.url
+    assert home.title() == "Library" and home.locator("#home-title").inner_text() == "Library" and "library=1" in home.url
     assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Library"
     assert not home.locator("#library-import").count(), "Add files brings in an export"
     home.locator("#page-tabs [data-tab='dashboard']").click()
