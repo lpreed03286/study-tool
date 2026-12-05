@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="darkreader-lock">
   <meta name="referrer" content="no-referrer">
-  <title>Study materials</title>
+  <title>Study dashboard</title>
   <script>
     // Dark unless you've chosen light. Set before anything draws, so there's no flash.
     (function () {
@@ -13,7 +13,7 @@
       try { theme = localStorage.getItem("worksheet-theme") || "dark"; } catch (e) {}
       document.documentElement.dataset.theme = theme;
       var query = new URLSearchParams(location.search);
-      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("course") ? "course" : query.has("courses") ? "courses" : "home";
+      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("course") ? "course" : query.has("courses") ? "courses" : query.has("all") || query.has("topic") ? "materials" : "home";
     })();
     // First, so a failure in anything below is shown on the page, not silent.
     (function () {
@@ -53,8 +53,8 @@
   <noscript><div id="noscript-error">This page needs JavaScript, and it's blocked for 127.0.0.1. In uBlock Origin, open its panel on this page and turn off the JavaScript blocking switch, then reload.</div></noscript>
   <header id="top">
     <div id="title-row">
-      <a id="home-link" href="?">All materials</a>
-      <h1 id="home-title">Study materials</h1>
+      <a id="home-link" href="?">Dashboard</a>
+      <h1 id="home-title">Dashboard</h1>
       <select id="set-picker" aria-label="Worksheet set"></select>
       <span id="book"></span>
       <span id="spacer"></span>

@@ -1,5 +1,5 @@
 {
   "name": "math-worksheet",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Local ODE worksheets graded by SymPy, quizzes on any subject drawn from your own references, study guides and equation sheets for any class, and experimental self-paced courses, in a browser window beside the chat"
 }

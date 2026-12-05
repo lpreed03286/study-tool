@@ -287,7 +287,8 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 /* The home page shares the header. <html data-page> is set in index.html. */
 :root[data-page="help"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="library"]) :is(#library-export, #library-import) { display: none !important; }
-:root[data-page="home"] :is(#home-link, #doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="home"] :is(#home-link, #home-sort-label, #home-filter-label, #home-topic-label, #doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root[data-page="materials"] :is(#doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root[data-page="doc"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root[data-page="library"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root[data-page="courses"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #help-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
@@ -409,6 +410,29 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .topic-head h3 { margin: 0; font-size: 18px; }
 .topic-head .spacer { flex: 1; }
 .topic-head button, .topic-head a { font-size: 13px; }
+/* The dashboard */
+.dashboard h2 { font-size: 16px; margin: 22px 0 8px; }
+.dash-search { display: block; margin: 4px 0 14px; }
+.dash-search input { width: 100%; font-size: 17px; padding: 10px 12px; border-radius: 8px; }
+.dash-actions, .dash-places { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.dash-actions button { font-size: 14px; }
+.dash-places a { flex: 1 1 150px; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; color: inherit; text-decoration: none; }
+.dash-places a:hover, .dash-places a:focus-visible { border-color: var(--accent); }
+.dash-places strong { display: block; }
+.dash-more { display: inline-block; margin: 2px 0 0; font-size: 14px; color: var(--accent); }
+.dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
+.dash-toolbar .spacer { flex: 1; }
+.dash-toolbar label { font-size: 14px; color: var(--muted); }
+.area-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.area-chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; }
+.area-chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.topic-card { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; color: inherit; text-decoration: none; min-width: 0; }
+.topic-card:hover, .topic-card:focus-visible { border-color: var(--accent); }
+.topic-card .name { font-weight: 600; overflow-wrap: anywhere; }
+.topic-card .chip { margin-left: 6px; }
+.topic-card .muted { font-size: 13px; margin-top: 4px; }
+.dash-results h2:first-child { margin-top: 4px; }
 #toast {
   position: fixed;
   bottom: 16px;

@@ -581,7 +581,8 @@ def home(server, browser):
     cancelled = ("status=2152398850", "The math fonts could not be loaded")
     tab.on("console", lambda m: tab.errors.append(m.text) if m.type == "error" and not any(c in m.text for c in cancelled) else None)
     tab.on("pageerror", lambda e: tab.errors.append(str(e)))
-    tab.goto(server.url)
+    # Most tests work on the full list; the dashboard has its own tests.
+    tab.goto(f"{server.url}&all=1")
     tab.wait_for_selector("#main .set-row, #main p")
     yield tab
     assert tab.errors == []
@@ -594,16 +595,17 @@ def make_set(server, title, **extra):
     return created["set"]
 
 
-def test_worksheet_address_alone_opens_the_list_and_its_controls_stay_out_of_the_way(server, home):
+def test_worksheet_address_alone_opens_the_dashboard_and_its_controls_stay_out_of_the_way(server, home):
     made = make_set(server, "Listed set", difficulty="harder")
-    home.reload()
-    row = home.locator(f".set-row[data-set='{made}']")
+    home.goto(server.url)
+    row = home.locator(f".dash-recent .set-row[data-set='{made}']")
     row.wait_for()
     assert "Listed set" in row.inner_text() and "Harder" in row.inner_text() and "0 of 2 done" in row.inner_text()
     assert "Sections 2.7, 1.5" in row.inner_text()
-    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#home-link"):
+    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#home-link", "#home-sort", "#home-filter"):
         assert not home.locator(hidden).is_visible(), hidden
     home.screenshot(path=SHOTS / f"20-home-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    home.goto(f"{server.url}&all=1")
 
 
 def test_a_row_opens_the_unchanged_worksheet_and_the_link_returns(server, home):
@@ -1567,8 +1569,11 @@ def test_a_guide_can_cite_a_library_page(server, home):
     assert link.inner_text() == "[1] My notes, part 1" and link.get_attribute("href").startswith(f"/file/{made['id']}?") and link.get_attribute("href").endswith("#page=1")
 
 
-def test_the_home_page_is_called_study_materials(home):
-    assert home.locator("#home-title").inner_text() == "Study materials" and home.title() == "Study materials"
+def test_the_home_page_is_the_dashboard_and_the_full_list_is_everything(server, home):
+    assert home.locator("#home-title").inner_text() == "Everything" and home.title() == "Everything"
+    home.goto(server.url)
+    home.locator(".dashboard").wait_for()
+    assert home.locator("#home-title").inner_text() == "Dashboard" and home.title() == "Study dashboard"
 
 
 def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_and_tips(server, home):
@@ -1859,3 +1864,48 @@ def test_home_groups_everything_by_area_then_topic_and_starts_new_work_on_a_topi
     assert home.locator("#new-subject").input_value() == "Orbital mechanics"
     assert home.locator("#new-area").input_value() == "Science"
     home.locator("#new-cancel").click()
+
+
+def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
+    item = {"kind": "multiple_choice", "prompt": "Which tense is hablo?", "objective": "Tenses",
+            "options": ["Present", "Past"], "correct": 0, "nudge": "N", "method_hint": "M", "own_words": True}
+    problem = {"statement": "\\text{Verbs}", "method": "course_items", "section": "1", "topic": "Verbs", "items": [item]}
+    quiz = server.tool("create_set", title="Verb quiz", textbook={}, topic="Spanish", area="Languages", problems=[problem])
+    other = server.tool("create_set", title="Hydrogen quiz", textbook={}, topic="Chemistry", area="Science", problems=[problem])
+    assert quiz["created"] and other["created"]
+    home.goto(server.url)
+    home.locator(".dashboard").wait_for()
+    assert home.locator("#home-title").inner_text() == "Dashboard"
+    assert home.locator(f".dash-recent .set-row[data-set='{other['set']}']").count() == 1
+    card = home.locator(".topic-card[data-topic-card='spanish']")
+    assert "1 quiz" in card.inner_text() and "Languages" in card.inner_text()
+
+    home.locator(".area-chip", has_text="Science").click()
+    assert home.locator(".topic-card[data-topic-card='spanish']").count() == 0
+    assert home.locator(".topic-card[data-topic-card='chemistry']").count() == 1
+    home.locator(".area-chip", has_text="All areas").click()
+
+    home.fill("#dash-search", "verb")
+    home.locator(f".dash-results .set-row[data-set='{quiz['set']}']").wait_for()
+    assert home.locator(f".dash-results .set-row[data-set='{other['set']}']").count() == 0
+    assert not home.locator(".dash-recent").is_visible()
+    home.fill("#dash-search", "")
+    assert home.locator(".dash-recent").is_visible()
+
+    home.locator("[data-make='quiz']").click()
+    assert home.locator("#new-kind").input_value() == "quiz" and home.locator("#new-style").is_visible()
+    home.locator("#new-cancel").click()
+
+    card.click()
+    home.wait_for_url("**topic=Spanish**")
+    home.locator(f".topic-group[data-topic='spanish'] .set-row[data-set='{quiz['set']}']").wait_for()
+    assert home.locator(".topic-group").count() == 1 and home.locator("#home-title").inner_text() == "Spanish"
+    assert home.locator("#home-link").inner_text() == "Dashboard"
+    home.locator("#home-link").click()
+    home.locator(".dashboard").wait_for()
+    for place in ("Everything", "Library", "Courses", "Help"):
+        assert home.locator(".dash-places a", has_text=place).count() == 1, place
+    home.locator(".dash-places a", has_text="Everything").click()
+    home.wait_for_url("**all=1**")
+    home.wait_for_function("document.getElementById('home-title').textContent === 'Everything'")
+    assert home.locator("#home-sort").is_visible()

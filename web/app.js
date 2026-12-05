@@ -16,10 +16,14 @@ ML.soundsDirectory = null;
 if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.container = null;
 
 const DOC_ID = params.get("doc");
+// The same as topics.py's topic_key, so a topic groups however it's capitalised or punctuated.
+const topicKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const LIBRARY_PAGE = params.has("library");
 const HELP_PAGE = params.has("help");
 const COURSE_ID = params.get("course");
 const COURSES_PAGE = params.has("courses");
+// Everything in one place, or one topic's things, with the filters. Home itself is the dashboard.
+const MATERIALS_PAGE = !LIBRARY_PAGE && (params.has("all") || params.has("topic"));
 const state = { view: null, setId: params.get("set") || null, focused: null, timerHandle: null, draftTimers: new Map() };
 
 const $ = (id) => document.getElementById(id);
@@ -1175,15 +1179,17 @@ const KIND_NAMES = { study_guide: "Study guide", equation_sheet: "Equation sheet
 const KIND_NOUNS = { worksheet: ["worksheet", "worksheets"], quiz: ["quiz", "quizzes"], study_guide: ["study guide", "study guides"],
   equation_sheet: ["equation sheet", "equation sheets"], course: ["course", "courses"] };
 const homeKind = (item) => (item.phase ? "course" : item.kind || (item.quiz ? "quiz" : "worksheet"));
-// The same as topics.py's topic_key, so a topic groups however it's capitalised or punctuated.
-const topicKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const SUGGESTED_AREAS = ["Science", "Math", "Engineering", "Languages", "History", "Arts", "Tech", "Health", "Work", "Hobbies"];
 const COURSE_ASK_NAMES = { next_section: "Making section", retry_check: "Retry check for section",
   edit_syllabus: "Editing the syllabus", change_plan: "Changing the plan" };
 const isCourseRequest = (request) => request.form.kind === "course" || Boolean(COURSE_ASK_NAMES[request.form.kind]);
-const home = { library: null, waiting: new Set(), pollTimer: null };
+const home = { library: null, waiting: new Set(), pollTimer: null,
+  forcedTopic: MATERIALS_PAGE && params.get("topic") ? topicKey(params.get("topic")) : null };
+const dash = { query: "", files: null };
 
 const homeAddress = () => `?${new URLSearchParams({ token: TOKEN })}`;
+const everythingAddress = () => `?${new URLSearchParams({ token: TOKEN, all: "1" })}`;
+const topicAddress = (topic) => `?${new URLSearchParams({ token: TOKEN, topic })}`;
 const setAddress = (id) => `?${new URLSearchParams({ token: TOKEN, set: id })}`;
 const shortDate = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
@@ -1193,7 +1199,10 @@ function bookName(book) {
 }
 
 function setRow(set) {
-  const details = [bookName(set.textbook), set.sections.length && `Sections ${set.sections.join(", ")}`].filter(Boolean).join(" \u00b7 ");
+  // A quiz's sections are just its groups, so its topic says more.
+  const book = bookName(set.textbook);
+  const details = [set.topic && topicKey(set.topic) !== topicKey(set.textbook && set.textbook.name) && set.topic, book,
+    !set.quiz && set.sections.length && `Sections ${set.sections.join(", ")}`].filter(Boolean).join(" \u00b7 ");
   const when = set.last_opened ? `Last opened ${shortDate(set.last_opened)}` : `Made ${shortDate(set.created_at)}`;
   return el("a", { class: "set-row", href: setAddress(set.id), "data-set": set.id },
     el("div", { class: "info" },
@@ -1240,7 +1249,12 @@ function renderHome(library) {
   const waiting = new Set(library.requests.filter((r) => r.state === "waiting" && r.form.kind !== "index" && !isCourseRequest(r)).map((r) => r.id));
   if ([...home.waiting].some((id) => !waiting.has(id))) toast("It's ready, and it's in your list now.");
   home.waiting = waiting;
+  (MATERIALS_PAGE ? renderMaterials : renderDashboard)(library);
+  clearTimeout(home.pollTimer);
+  if (waiting.size) home.pollTimer = setTimeout(() => loadHome().catch((error) => toast(error.message)), POLL_MS);
+}
 
+function renderMaterials(library) {
   const shown = $("home-filter").value;
   const everything = [...library.sets, ...library.docs, ...(library.courses || [])];
   fillTopicPicker(everything, library.topics || []);
@@ -1254,9 +1268,155 @@ function renderHome(library) {
   const rows = [...made.map(requestRow), ...listed];
   const empty = shown === "all" ? "Nothing here yet. Press New to make your first one." : "None of these yet. Press New to make one.";
   $("main").replaceChildren(...(rows.length ? rows : [el("p", { class: "muted", text: empty })]));
+  const one = view && view !== "*" && $("home-topic").selectedOptions[0];
+  $("home-title").textContent = one ? one.textContent : "Everything";
+  document.title = one ? one.textContent : "Everything";
+}
 
-  clearTimeout(home.pollTimer);
-  if (waiting.size) home.pollTimer = setTimeout(() => loadHome().catch((error) => toast(error.message)), POLL_MS);
+// --- The dashboard: search, making, recent work, topics and the other pages ---
+
+const MAKE_BUTTONS = [["worksheet", "New worksheet"], ["quiz", "New quiz"], ["study_guide", "New study guide"],
+  ["equation_sheet", "New equation sheet"], ["course", "Start a course"]];
+const TOPIC_SORTS = {
+  recent: (a, b) => b.last - a.last,
+  name: (a, b) => a.topic.localeCompare(b.topic, undefined, { numeric: true }),
+  size: (a, b) => b.total - a.total || a.topic.localeCompare(b.topic),
+};
+const lastActive = (item) => item.last_opened || item.created_at || 0;
+
+// One entry per topic: what it holds, its library files, and when it was last used.
+function topicSummaries(items, shelves) {
+  const found = new Map();
+  const entry = (topic, area) => {
+    const key = topicKey(topic);
+    if (!found.has(key)) found.set(key, { key, topic, area: "", counts: {}, files: 0, total: 0, last: 0 });
+    const summary = found.get(key);
+    if (!summary.area && area) summary.area = area;
+    return summary;
+  };
+  for (const item of items) {
+    if (!topicKey(item.topic)) continue;
+    const summary = entry(item.topic, item.area);
+    summary.counts[homeKind(item)] = (summary.counts[homeKind(item)] || 0) + 1;
+    summary.total += 1;
+    summary.last = Math.max(summary.last, lastActive(item));
+  }
+  for (const shelf of shelves) {
+    if (!topicKey(shelf.topic)) continue;
+    const summary = entry(shelf.topic, shelf.area);
+    summary.files = shelf.files;
+    summary.total += shelf.files;
+  }
+  return [...found.values()];
+}
+
+function summaryText(summary) {
+  const parts = Object.entries(KIND_NOUNS).filter(([kind]) => summary.counts[kind])
+    .map(([kind, [one, many]]) => `${summary.counts[kind]} ${summary.counts[kind] === 1 ? one : many}`);
+  if (summary.files) parts.push(`${summary.files} library file${summary.files === 1 ? "" : "s"}`);
+  return parts.join(" \u00b7 ") || "Nothing yet";
+}
+
+function topicCard(summary) {
+  return el("a", { class: "topic-card", href: topicAddress(summary.topic), "data-topic-card": summary.key },
+    el("div", {}, el("span", { class: "name", text: summary.topic }), summary.area && el("span", { class: "chip", text: summary.area })),
+    el("div", { class: "muted", text: summaryText(summary) }),
+    summary.last > 0 && el("div", { class: "muted", text: `Last used ${shortDate(summary.last)}` }));
+}
+
+function buildDashboard() {
+  const search = el("input", { type: "search", id: "dash-search", placeholder: "Search titles, topics and library files",
+    "aria-label": "Search everything", autocomplete: "off" });
+  search.addEventListener("input", () => {
+    dash.query = search.value.trim();
+    if (dash.query && !dash.files) {
+      dash.files = [];
+      api("/api/files").then(({ files }) => { dash.files = files; renderDashboard(home.library); }).catch(() => {});
+    }
+    renderDashboard(home.library);
+  });
+  const sort = el("select", { "data-topic-sort": "true", onchange: () => { remember("worksheet-topic-sort", sort.value); renderDashboard(home.library); } },
+    el("option", { value: "recent", text: "Recently used" }), el("option", { value: "name", text: "Name" }), el("option", { value: "size", text: "Most in it" }));
+  sort.value = recall("worksheet-topic-sort") || "recent";
+  const box = el("div", { class: "dashboard" },
+    el("label", { class: "dash-search" }, search),
+    el("div", { class: "dash-results", hidden: true }),
+    el("div", { class: "dash-sections" },
+      el("div", { class: "dash-actions" },
+        ...MAKE_BUTTONS.map(([kind, text]) => el("button", { type: "button", text, "data-make": kind, onclick: () => openNewForm({ kind }) })),
+        el("a", { class: "button-link", href: `?${new URLSearchParams({ token: TOKEN, library: "1", add: "1" })}`, text: "Add library files" })),
+      el("div", { class: "dash-making" }),
+      el("section", { class: "dash-recent" }, el("h2", { text: "Pick up where you left off" }), el("div", { class: "rows" }),
+        el("a", { class: "dash-more", href: everythingAddress() })),
+      el("section", { class: "dash-topics" }, el("h2", { text: "Topics" }),
+        el("div", { class: "dash-toolbar" }, el("div", { class: "area-chips" }), el("span", { class: "spacer" }),
+          el("label", {}, document.createTextNode("Sort "), sort)),
+        el("div", { class: "topic-cards" })),
+      el("section", {}, el("h2", { text: "Go to" }), el("nav", { class: "dash-places" }))));
+  $("main").replaceChildren(box);
+  return box;
+}
+
+function renderDashboard(library) {
+  $("home-title").textContent = "Dashboard";
+  document.title = "Study dashboard";
+  const box = $("main").querySelector(".dashboard") || buildDashboard();
+  const everything = [...library.sets, ...library.docs, ...(library.courses || [])];
+  const summaries = topicSummaries(everything, library.topics || []);
+  const results = box.querySelector(".dash-results");
+  const sections = box.querySelector(".dash-sections");
+  results.hidden = !dash.query;
+  sections.hidden = Boolean(dash.query);
+  if (dash.query) return renderSearch(results, everything, summaries);
+
+  const making = library.requests.filter((request) => request.form.kind !== "index" && !isCourseRequest(request));
+  box.querySelector(".dash-making").replaceChildren(...(making.length ? [el("h2", { text: "Being made" }), ...making.map(requestRow)] : []));
+
+  const recent = [...everything].sort(SORTS.recent).slice(0, 5);
+  box.querySelector(".dash-recent .rows").replaceChildren(...(recent.length ? recent.map(homeRow)
+    : [el("p", { class: "muted", text: "Nothing here yet. Use a button above to make your first worksheet, quiz, guide or course." })]));
+  const more = box.querySelector(".dash-more");
+  more.hidden = everything.length <= recent.length;
+  more.textContent = `See all ${everything.length}`;
+
+  const areas = [...new Set(summaries.map((s) => s.area).filter(Boolean))].sort();
+  let area = recall("worksheet-area") || "";
+  if (area && !areas.includes(area)) area = "";
+  const chip = (value, text) => el("button", { type: "button", class: "area-chip", text, "aria-pressed": String(area === value),
+    onclick: () => { remember("worksheet-area", value); renderDashboard(home.library); } });
+  box.querySelector(".area-chips").replaceChildren(...(areas.length ? [chip("", "All areas"), ...areas.map((name) => chip(name, name))] : []));
+  const sort = box.querySelector("[data-topic-sort]").value;
+  const cards = summaries.filter((s) => !area || s.area === area).sort(TOPIC_SORTS[sort] || TOPIC_SORTS.recent);
+  box.querySelector(".dash-topics").hidden = !summaries.length;
+  box.querySelector(".topic-cards").replaceChildren(...cards.map(topicCard));
+
+  const files = (library.topics || []).reduce((sum, shelf) => sum + shelf.files, 0);
+  const courses = (library.courses || []).length;
+  const loose = everything.filter((item) => !topicKey(item.topic)).length;
+  const place = (href, title, detail) => el("a", { href }, el("strong", { text: title }), el("span", { class: "muted", text: detail }));
+  box.querySelector(".dash-places").replaceChildren(
+    place(everythingAddress(), "Everything", `${everything.length} item${everything.length === 1 ? "" : "s"}${loose ? `, ${loose} without a topic` : ""}`),
+    place(`?${new URLSearchParams({ token: TOKEN, library: "1" })}`, "Library", `${files} file${files === 1 ? "" : "s"}`),
+    place(coursesAddress(), "Courses", `${courses} course${courses === 1 ? "" : "s"}`),
+    place(`?${new URLSearchParams({ token: TOKEN, help: "1" })}`, "Help", "How it all works"));
+}
+
+function renderSearch(results, everything, summaries) {
+  const words = dash.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (text) => words.every((word) => text.toLowerCase().includes(word));
+  const items = everything.filter((item) => matches([item.title, item.topic, item.area, KIND_NOUNS[homeKind(item)][0],
+    bookName(item.textbook)].filter(Boolean).join(" "))).sort(SORTS.recent);
+  const topics = summaries.filter((s) => matches(`${s.topic} ${s.area}`));
+  const files = (dash.files || []).filter((file) => matches(`${file.name} ${file.class} ${file.subject} ${file.doc_type}`)).slice(0, 8);
+  const inside = el("a", { class: "dash-more", text: `Search inside your library files for \u201c${dash.query}\u201d`,
+    href: `?${new URLSearchParams({ token: TOKEN, library: "1", q: dash.query })}` });
+  results.replaceChildren(
+    ...(topics.length ? [el("h2", { text: "Topics" }), el("div", { class: "topic-cards" }, ...topics.map(topicCard))] : []),
+    ...(items.length ? [el("h2", { text: "Worksheets, quizzes, guides and courses" }), ...items.map(homeRow)] : []),
+    ...(files.length ? [el("h2", { text: "Library files" }), ...files.map((file) => el("a", { class: "set-row", href: fileAddress(file), target: "_blank", rel: "noopener noreferrer" },
+      el("div", { class: "info" }, el("span", { class: "name", text: file.name }), el("div", { class: "muted", text: [file.class, file.doc_type].filter(Boolean).join(" \u00b7 ") }))))] : []),
+    ...(!topics.length && !items.length && !files.length ? [el("p", { class: "muted", text: "Nothing matches that." })] : []),
+    el("p", {}, inside));
 }
 
 function homeRow(item) {
@@ -1268,11 +1428,12 @@ function fillTopicPicker(items, shelves) {
   const picker = $("home-topic");
   const names = new Map();
   for (const { topic } of [...items, ...shelves]) if (topicKey(topic) && !names.has(topicKey(topic))) names.set(topicKey(topic), topic);
-  const current = picker.value || recall("worksheet-topic") || "";
+  const current = home.forcedTopic ?? (picker.value || recall("worksheet-topic") || "");
   const sorted = [...names].sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
   picker.replaceChildren(el("option", { value: "", text: "Grouped by topic" }), el("option", { value: "*", text: "One list" }),
     ...sorted.map(([key, name]) => el("option", { value: key, text: name })));
   picker.value = current === "*" || names.has(current) ? current : "";
+  if (home.forcedTopic && names.size) home.forcedTopic = null;
 }
 
 // Everything grouped under its area, then its topic, with each topic's library files counted.
@@ -1357,6 +1518,7 @@ function openNewForm(preset = {}) {
   }
   fillTopicSuggestions();
   if (COURSES_PAGE) $("new-kind").value = "course";
+  if (preset.kind) $("new-kind").value = preset.kind;
   showKindFields();
   fillLibraryClasses();
   $("new-dialog").showModal();
@@ -1506,6 +1668,7 @@ function setupHome() {
   $("new-library-class").addEventListener("change", () => { $("new-library-class").dataset.touched = "1"; });
   try { $("home-topic").value = localStorage.getItem("worksheet-topic") || ""; } catch { /* Grouped, the default. */ }
   $("home-topic").addEventListener("change", () => {
+    home.forcedTopic = null;
     remember("worksheet-topic", $("home-topic").value);
     if (home.library) renderHome(home.library);
   });
@@ -2278,6 +2441,12 @@ async function startLibrary() {
     showChosenFiles();
   });
   await loadLibrary();
+  if (params.has("add")) openLibraryDialog();
+  if (params.get("q")) {
+    const search = $("main").querySelector("[data-search]");
+    search.value = params.get("q");
+    await runLibrarySearch(search.value.trim());
+  }
 }
 
 async function startDoc() {

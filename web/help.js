@@ -12,7 +12,7 @@ const HELP_GROUPS = [
       {
         id: "start", title: "Opening the program",
         what: "Everything runs on your own computer, inside a browser window. A Claude Code session has to stay open, because that's what keeps the program running. Each person needs their own Claude Code and uses their own Claude usage.",
-        example: "In a terminal, run <code>claude</code>, then type <code>/worksheet</code>. A browser window opens at your Study materials page.",
+        example: "In a terminal, run <code>claude</code>, then type <code>/worksheet</code>. A browser window opens at your dashboard.",
         how: [
           "The address <code>/worksheet</code> prints carries a private key once. The page keeps it for that tab and takes it out of the address bar, so a bookmark or a new tab needs <code>/worksheet</code> again.",
           "The page only works while a Claude session is open and <code>/worksheet</code> has been run in it.",
@@ -20,8 +20,19 @@ const HELP_GROUPS = [
         ],
       },
       {
-        id: "home", title: "The Study materials page",
-        what: "Your home page, with every worksheet, quiz, study guide, equation sheet and course you've made, grouped by area and then by topic.",
+        id: "dashboard", title: "The dashboard",
+        what: "Your home page: search, buttons to make something new, what's being made, your most recent work, your topics, and links to everything else.",
+        example: "Type verbs in the search box to find every quiz, guide, topic and library file about verbs. Clear it to see the dashboard again.",
+        how: [
+          "Recent work shows the five things you opened or made last. [[See all]] opens the full list.",
+          "Topic cards show what each topic holds and when you last used it. Narrow them by area with the area buttons, and sort them by recently used, name or most in it. Click a card to see that topic's things.",
+          "The buttons at the top start the [[New]] form on a worksheet, quiz, study guide, equation sheet or course. [[Add library files]] opens the library ready to add.",
+          "Go to links to Everything, the Library, Courses and Help. Use [[Dashboard]] at the top of any page to come back.",
+        ],
+      },
+      {
+        id: "home", title: "Everything, and each topic",
+        what: "Every worksheet, quiz, study guide, equation sheet and course you've made, grouped by area and then by topic, with filters and sorting.",
         example: "To find your physics guides, set [[Show]] to Study guides and [[Sort by]] to Name, then click a row to open it.",
         how: [
           "A topic is whatever you're learning: a class like MATH 201, or Orbital mechanics, or Spanish. An area like Science or Languages is an optional shelf of topics. You give both in the [[New]] form, and a course is its own topic.",
@@ -29,7 +40,7 @@ const HELP_GROUPS = [
           "[[Topics]] shows one topic, all of them grouped, or one list with no groups.",
           "[[Sort by]], [[Show]] and [[Topics]] remember your choice for next time.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
-          "Use [[All materials]] at the top of any item to come back here.",
+          "A topic card on the dashboard opens this page on just that topic.",
           "[[Light mode]] and [[Dark mode]] switch the colors on any page.",
         ],
       },
