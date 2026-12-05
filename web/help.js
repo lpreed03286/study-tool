@@ -21,13 +21,13 @@ const HELP_GROUPS = [
       },
       {
         id: "dashboard", title: "The dashboard",
-        what: "Your home page: search, buttons to make something new, what's being made, your most recent work, your topics, and links to everything else.",
+        what: "Your home page: search, what's being made, your most recent work, and your topics.",
         example: "Type verbs in the search box to find every quiz, guide, topic and library file about verbs. Clear it to see the dashboard again.",
         how: [
-          "Recent work shows the five things you opened or made last. [[See all]] opens the full list.",
-          "Topic cards show what each topic holds and when you last used it. Narrow them by area with the area buttons, and sort them by recently used, name or most in it. Click a card to see that topic's things.",
-          "The buttons at the top start the [[New]] form on a worksheet, quiz, study guide, equation sheet or course. [[Add library files]] opens the library ready to add.",
-          "Go to links to Everything, the Library, Courses and Help. Use [[Dashboard]] at the top of any page to come back.",
+          "Recent work shows the five things you opened or made last. [[See all]] opens the full list in Everything.",
+          "Topic cards show what each topic holds and when you last used it. Narrow them to one area with the Area menu, and sort them by recently used, name or most in it. Click a card to see that topic's things.",
+          "[[New]] at the top makes a worksheet, quiz, study guide, equation sheet or course.",
+          "The tabs at the top left switch between [[Dashboard]], [[Everything]], [[Library]], [[Courses]] and [[Help]] from any page. Inside a worksheet, [[Dashboard]] takes you back.",
         ],
       },
       {
@@ -293,8 +293,8 @@ const HELP_GROUPS = [
       },
       {
         id: "library-move", title: "Exporting and importing",
-        what: "[[Export]] saves the files you're currently showing as a single zip, with their saved text and index. [[Import]] adds a zip like that to this library.",
-        example: "To back up one topic, set the Topic filter to it and press [[Export]]. To share notes with a classmate, send them that zip, and they press [[Import]].",
+        what: "[[Export]] saves the files you're currently showing as a single zip, with their saved text and index. To bring a zip like that into a library, choose it in [[Add files]].",
+        example: "To back up one topic, set the Topic filter to it and press [[Export]]. To share notes with a classmate, send them that zip, and they add it with [[Add files]].",
         how: [
           "Check your filters first, because exactly the files you're showing are what gets exported.",
           "A zip holds your actual files. Only share it with people who should have them, and don't share anything you aren't allowed to, like a textbook scan.",
@@ -318,7 +318,7 @@ const HELP_GROUPS = [
     sections: [
       {
         id: "courses", title: "Courses (experimental)",
-        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. [[Courses]] on the home page lists yours. Courses are experimental, so expect rough edges.",
+        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. The [[Courses]] tab lists yours. Courses are experimental, so expect rough edges.",
         example: "Press [[New]], choose Course (experimental), and write Orbital mechanics. Set what it's for to A project, add A CubeSat project at school, and for the end write: plan a satellite's orbit and work out its period. Claude researches it, then agrees a teaching style, the kinds of checks, how much counts as mastered, and a syllabus with you in the terminal.",
         how: [
           "What it's for and the end goal shape the course: an exam course sticks to the exam's scope, and a project course skips theory the project doesn't need. The syllabus is planned backward from your end goal.",

@@ -53,6 +53,13 @@
   <noscript><div id="noscript-error">This page needs JavaScript, and it's blocked for 127.0.0.1. In uBlock Origin, open its panel on this page and turn off the JavaScript blocking switch, then reload.</div></noscript>
   <header id="top">
     <div id="title-row">
+      <nav id="page-tabs" aria-label="Pages">
+        <a data-tab="dashboard" href="?">Dashboard</a>
+        <a data-tab="everything" href="?">Everything</a>
+        <a data-tab="library" href="?">Library</a>
+        <a data-tab="courses" href="?">Courses</a>
+        <a data-tab="help" href="?">Help</a>
+      </nav>
       <a id="home-link" href="?">Dashboard</a>
       <h1 id="home-title">Dashboard</h1>
       <select id="set-picker" aria-label="Worksheet set"></select>
@@ -79,13 +86,8 @@
           <option value="progress">Least finished</option>
         </select>
       </label>
-      <a id="help-link" class="button-link" href="?">Help</a>
-      <a id="library-link" class="button-link" href="?">Library</a>
-      <a id="courses-link" class="button-link" href="?">Courses</a>
       <button id="new-set" type="button" class="primary">New</button>
       <button id="library-export" type="button">Export</button>
-      <button id="library-import" type="button">Import</button>
-      <input id="library-import-file" type="file" accept=".zip" hidden>
       <button id="library-add" type="button" class="primary">Add files</button>
       <button id="ref-toggle" type="button" aria-expanded="false" aria-controls="ref-panel" hidden>Quick reference</button>
       <button id="doc-print" type="button">Print or save as PDF</button>
@@ -173,12 +175,12 @@
         </div>
       </div>
       <div class="form-pair book-pair not-course">
-        <label>Textbook or main book (optional) <input id="new-book" type="text"></label>
-        <label>Edition <input id="new-edition" type="text"></label>
+        <label>Textbook or main book (optional) <input id="new-book" type="text" placeholder="Kreyszig, Advanced Engineering Mathematics"></label>
+        <label>Edition <input id="new-edition" type="text" placeholder="10"></label>
       </div>
       <label class="not-course">Sections or topics <input id="new-topics" type="text" placeholder="5.1-5.3, or power series solutions"></label>
       <div class="form-pair only-set">
-        <label>Number of problems <input id="new-count" type="number" min="1" max="30" step="1" value="8"></label>
+        <label>Number of problems <input id="new-count" type="number" min="1" max="30" step="1" placeholder="8"></label>
         <label>Difficulty
           <select id="new-difficulty">
             <option value="textbook">Off (textbook level)</option>
@@ -224,8 +226,8 @@
     <form id="library-form">
       <h2 id="library-dialog-title">Add files to your library</h2>
       <label id="library-drop" class="drop-zone">
-        <input id="library-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
-        <span id="library-drop-text">Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine.</span>
+        <input id="library-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md,.zip">
+        <span id="library-drop-text">Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).</span>
       </label>
       <div class="form-pair book-pair">
         <label>Topic <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations, Spanish, Home wiring"></label>

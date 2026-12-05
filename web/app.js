@@ -1084,7 +1084,21 @@ function toast(message) {
   node.hideTimer = setTimeout(() => { node.hidden = true; }, 6000);
 }
 
+// Which tab each page sits under. A course is part of Courses, and one topic is part of Everything.
+const PAGE_TABS = { home: "dashboard", materials: "everything", library: "library", courses: "courses", course: "courses", help: "help" };
+
+function setupTabs() {
+  const hrefs = { dashboard: homeAddress(), everything: everythingAddress(), library: `?${new URLSearchParams({ token: TOKEN, library: "1" })}`,
+    courses: coursesAddress(), help: `?${new URLSearchParams({ token: TOKEN, help: "1" })}` };
+  const current = PAGE_TABS[document.documentElement.dataset.page];
+  for (const tab of document.querySelectorAll("#page-tabs a")) {
+    tab.href = hrefs[tab.dataset.tab];
+    if (tab.dataset.tab === current) tab.setAttribute("aria-current", "page");
+  }
+}
+
 function setupTheme() {
+  setupTabs();
   const button = $("theme-toggle");
   const label = () => { button.textContent = document.documentElement.dataset.theme === "dark" ? "Light mode" : "Dark mode"; };
   label();
@@ -1275,8 +1289,6 @@ function renderMaterials(library) {
 
 // --- The dashboard: search, making, recent work, topics and the other pages ---
 
-const MAKE_BUTTONS = [["worksheet", "New worksheet"], ["quiz", "New quiz"], ["study_guide", "New study guide"],
-  ["equation_sheet", "New equation sheet"], ["course", "Start a course"]];
 const TOPIC_SORTS = {
   recent: (a, b) => b.last - a.last,
   name: (a, b) => a.topic.localeCompare(b.topic, undefined, { numeric: true }),
@@ -1338,21 +1350,18 @@ function buildDashboard() {
   const sort = el("select", { "data-topic-sort": "true", onchange: () => { remember("worksheet-topic-sort", sort.value); renderDashboard(home.library); } },
     el("option", { value: "recent", text: "Recently used" }), el("option", { value: "name", text: "Name" }), el("option", { value: "size", text: "Most in it" }));
   sort.value = recall("worksheet-topic-sort") || "recent";
+  const area = el("select", { "data-area": "true", onchange: () => { remember("worksheet-area", area.value); renderDashboard(home.library); } });
   const box = el("div", { class: "dashboard" },
     el("label", { class: "dash-search" }, search),
     el("div", { class: "dash-results", hidden: true }),
     el("div", { class: "dash-sections" },
-      el("div", { class: "dash-actions" },
-        ...MAKE_BUTTONS.map(([kind, text]) => el("button", { type: "button", text, "data-make": kind, onclick: () => openNewForm({ kind }) })),
-        el("a", { class: "button-link", href: `?${new URLSearchParams({ token: TOKEN, library: "1", add: "1" })}`, text: "Add library files" })),
       el("div", { class: "dash-making" }),
       el("section", { class: "dash-recent" }, el("h2", { text: "Pick up where you left off" }), el("div", { class: "rows" }),
         el("a", { class: "dash-more", href: everythingAddress() })),
       el("section", { class: "dash-topics" }, el("h2", { text: "Topics" }),
-        el("div", { class: "dash-toolbar" }, el("div", { class: "area-chips" }), el("span", { class: "spacer" }),
-          el("label", {}, document.createTextNode("Sort "), sort)),
-        el("div", { class: "topic-cards" })),
-      el("section", {}, el("h2", { text: "Go to" }), el("nav", { class: "dash-places" }))));
+        el("div", { class: "dash-toolbar" }, el("label", { class: "dash-area" }, document.createTextNode("Area "), area),
+          el("span", { class: "spacer" }), el("label", {}, document.createTextNode("Sort "), sort)),
+        el("div", { class: "topic-cards" }))));
   $("main").replaceChildren(box);
   return box;
 }
@@ -1379,26 +1388,18 @@ function renderDashboard(library) {
   more.hidden = everything.length <= recent.length;
   more.textContent = `See all ${everything.length}`;
 
-  const areas = [...new Set(summaries.map((s) => s.area).filter(Boolean))].sort();
+  const areas = [...new Set(summaries.map((s) => s.area).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   let area = recall("worksheet-area") || "";
   if (area && !areas.includes(area)) area = "";
-  const chip = (value, text) => el("button", { type: "button", class: "area-chip", text, "aria-pressed": String(area === value),
-    onclick: () => { remember("worksheet-area", value); renderDashboard(home.library); } });
-  box.querySelector(".area-chips").replaceChildren(...(areas.length ? [chip("", "All areas"), ...areas.map((name) => chip(name, name))] : []));
+  const picker = box.querySelector("[data-area]");
+  picker.replaceChildren(el("option", { value: "", text: "All areas" }),
+    ...areas.map((name) => el("option", { value: name, text: `${name} (${summaries.filter((s) => s.area === name).length})` })));
+  picker.value = area;
+  box.querySelector(".dash-area").hidden = !areas.length;
   const sort = box.querySelector("[data-topic-sort]").value;
   const cards = summaries.filter((s) => !area || s.area === area).sort(TOPIC_SORTS[sort] || TOPIC_SORTS.recent);
   box.querySelector(".dash-topics").hidden = !summaries.length;
   box.querySelector(".topic-cards").replaceChildren(...cards.map(topicCard));
-
-  const files = (library.topics || []).reduce((sum, shelf) => sum + shelf.files, 0);
-  const courses = (library.courses || []).length;
-  const loose = everything.filter((item) => !topicKey(item.topic)).length;
-  const place = (href, title, detail) => el("a", { href }, el("strong", { text: title }), el("span", { class: "muted", text: detail }));
-  box.querySelector(".dash-places").replaceChildren(
-    place(everythingAddress(), "Everything", `${everything.length} item${everything.length === 1 ? "" : "s"}${loose ? `, ${loose} without a topic` : ""}`),
-    place(`?${new URLSearchParams({ token: TOKEN, library: "1" })}`, "Library", `${files} file${files === 1 ? "" : "s"}`),
-    place(coursesAddress(), "Courses", `${courses} course${courses === 1 ? "" : "s"}`),
-    place(`?${new URLSearchParams({ token: TOKEN, help: "1" })}`, "Help", "How it all works"));
 }
 
 function renderSearch(results, everything, summaries) {
@@ -1505,13 +1506,7 @@ function openNewForm(preset = {}) {
   newUpload.chosen = [];
   showNewFiles();
   $("new-progress").hidden = true;
-  const latest = home.library ? [...home.library.sets, ...home.library.docs].sort(SORTS.newest)[0] : null;
-  if (latest && latest.textbook) {
-    $("new-book").value = latest.textbook.name || "";
-    $("new-edition").value = latest.textbook.edition || "";
-  }
-  $("new-subject").value = (latest && (latest.topic || latest.subject)) || "";
-  $("new-area").value = (latest && latest.area) || "";
+  suggestArea("");
   if (preset.topic) {
     $("new-subject").value = preset.topic;
     $("new-area").value = preset.area || "";
@@ -1543,7 +1538,7 @@ async function uploadNewFiles() {
   const subject = $("new-subject").value.trim();
   const details = chosenClass
     ? { ...newUpload.classes[chosenClass], doc_type: "Reference" }
-    : { class_name: subject, subject: $("new-area").value.trim(), doc_type: "Reference" };
+    : { class_name: subject, subject: $("new-area").value.trim() || $("new-area").dataset.suggested || "", doc_type: "Reference" };
   if (!details.class_name && !details.class_number) {
     throw new Error("Give the topic, or choose library files on a topic, so your files can be filed in your library.");
   }
@@ -1585,9 +1580,14 @@ function fillTopicSuggestions() {
   $("new-area-list").replaceChildren(...[...areas].map((value) => el("option", { value })));
 }
 
+// A topic's known area shows greyed in the Area box, used unless something else is typed.
+function suggestArea(area) {
+  $("new-area").placeholder = area || "Science, Languages, Work...";
+  $("new-area").dataset.suggested = area || "";
+}
+
 function topicTyped() {
-  const known = topicAreas().get(topicKey($("new-subject").value));
-  if (known && !$("new-area").value.trim()) $("new-area").value = known;
+  suggestArea(topicAreas().get(topicKey($("new-subject").value)));
   matchLibraryTopic();
 }
 
@@ -1629,7 +1629,8 @@ async function submitNewForm(event) {
     const files = $("new-kind").value === "course" ? [] : await uploadNewFiles();
     const form = {
       files,
-      kind: $("new-kind").value, subject: $("new-subject").value, area: $("new-area").value, library_class: $("new-library-class").value,
+      kind: $("new-kind").value, subject: $("new-subject").value, area: $("new-area").value.trim() || $("new-area").dataset.suggested || "",
+      library_class: $("new-library-class").value,
       examples: $("new-examples").checked, figures: $("new-figures").checked,
       book: $("new-book").value, edition: $("new-edition").value, topics: $("new-topics").value,
       count: $("new-count").value, difficulty: $("new-difficulty").value, style: $("new-style").value,
@@ -1690,9 +1691,6 @@ function setupHome() {
     newUpload.chosen = [...event.dataTransfer.files];
     showNewFiles();
   });
-  $("library-link").href = `?${new URLSearchParams({ token: TOKEN, library: "1" })}`;
-  $("courses-link").href = coursesAddress();
-  $("help-link").href = `?${new URLSearchParams({ token: TOKEN, help: "1" })}`;
   $("new-set").addEventListener("click", () => openNewForm());
   $("new-cancel").addEventListener("click", () => $("new-dialog").close());
   $("new-form").addEventListener("submit", submitNewForm);
@@ -2319,6 +2317,14 @@ async function submitLibraryForm(event) {
   event.preventDefault();
   const details = libraryDetails();
   $("library-error").hidden = true;
+  // A library export brings its own details, so it needs no topic here.
+  const exports = shelf.editing ? [] : shelf.chosen.filter((file) => file.name.toLowerCase().endsWith(".zip"));
+  if (exports.length && exports.length === shelf.chosen.length) {
+    $("library-dialog").close();
+    for (const file of exports) await importLibrary(file);
+    shelf.chosen = [];
+    return undefined;
+  }
   if (!details.class_name && !details.class_number) return libraryError("Give the topic a name.");
   if (shelf.editing) {
     try {
@@ -2337,7 +2343,8 @@ async function submitLibraryForm(event) {
   progress.replaceChildren();
   const added = [];
   let failures = 0;
-  for (const file of shelf.chosen) {
+  for (const file of exports) await importLibrary(file);
+  for (const file of shelf.chosen.filter((chosen) => !exports.includes(chosen))) {
     const row = el("li", { text: `${file.name}: saving and reading...` });
     progress.append(row);
     row.scrollIntoView({ block: "nearest" });
@@ -2388,7 +2395,6 @@ async function exportLibrary() {
 }
 
 async function importLibrary(file) {
-  $("library-import").disabled = true;
   toast("Importing...");
   try {
     const response = await fetch("/api/files/import", {
@@ -2403,19 +2409,12 @@ async function importLibrary(file) {
     await loadLibrary();
   } catch (error) {
     toast(error.message);
-  } finally {
-    $("library-import").disabled = false;
-    $("library-import-file").value = "";
   }
 }
 
 async function startLibrary() {
   setupTheme();
   $("library-export").addEventListener("click", exportLibrary);
-  $("library-import").addEventListener("click", () => $("library-import-file").click());
-  $("library-import-file").addEventListener("change", (event) => {
-    if (event.target.files[0]) importLibrary(event.target.files[0]);
-  });
   $("home-link").href = homeAddress();
   document.title = "My library";
   $("home-title").textContent = "My library";
@@ -2441,7 +2440,6 @@ async function startLibrary() {
     showChosenFiles();
   });
   await loadLibrary();
-  if (params.has("add")) openLibraryDialog();
   if (params.get("q")) {
     const search = $("main").querySelector("[data-search]");
     search.value = params.get("q");

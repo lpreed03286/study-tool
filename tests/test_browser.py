@@ -652,7 +652,10 @@ def test_sorting_reorders_and_is_remembered(server, home):
 def test_new_form_sends_the_request_and_the_finished_set_replaces_its_row(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
-    assert home.locator("#new-book").input_value() == BOOK["name"], "starts from the latest book"
+    for empty in ("#new-book", "#new-edition", "#new-subject", "#new-area", "#new-count"):
+        assert home.locator(empty).input_value() == "", f"{empty} starts empty, with only an example to type over"
+    home.fill("#new-book", BOOK["name"])
+    home.fill("#new-edition", BOOK["edition"])
     home.screenshot(path=SHOTS / f"21-new-form-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
     home.fill("#new-topics", "1.5 and 2.7")
     home.fill("#new-count", "2")
@@ -972,7 +975,7 @@ def test_a_study_guide_lists_opens_and_draws_every_block(server, home, guide):
     assert "not the book's pages" in home.locator(".doc-source").inner_text()
     home.screenshot(path=SHOTS / f"30-guide-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png", full_page=True)
 
-    home.locator("#home-link").click()
+    home.locator("#page-tabs [data-tab='everything']").click()
     home.locator(f".set-row[data-doc='{guide}']").wait_for()
 
 
@@ -1092,7 +1095,10 @@ def test_the_form_asks_for_what_each_kind_needs_and_finishes_with_its_row(server
     home.locator(f".set-row[data-doc='{made['doc']}']").wait_for(timeout=8000)
     assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0
     home.locator("#new-set").click()
-    assert home.locator("#new-subject").input_value() != "", "starts from the latest one"
+    assert home.locator("#new-subject").input_value() == "", "nothing to delete before typing"
+    home.fill("#new-subject", "thermodynamics")
+    home.locator("#new-subject").dispatch_event("change")
+    assert home.locator("#new-area").input_value() == "" and home.locator("#new-area").get_attribute("placeholder")
     home.locator("#new-cancel").click()
 
 
@@ -1414,12 +1420,21 @@ def library_page(server, home):
     return home
 
 
-def test_the_home_page_links_to_the_library(server, home):
-    home.locator("#library-link").click()
+def test_the_tabs_switch_between_pages_from_anywhere(server, home):
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Everything"
+    home.locator("#page-tabs [data-tab='library']").click()
     home.locator(".library-filters").wait_for()
-    assert home.locator("#home-title").inner_text() == "My library" and "library=1" in home.url
-    home.locator("#home-link").click()
-    home.locator("#new-set").wait_for()
+    assert home.title() == "My library" and "library=1" in home.url
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Library"
+    assert not home.locator("#library-import").count(), "Add files brings in an export"
+    home.locator("#page-tabs [data-tab='dashboard']").click()
+    home.locator(".dashboard").wait_for()
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Dashboard"
+    assert not home.locator("[data-make]").count(), "New at the top is the one way to make something"
+    home.set_viewport_size({"width": 360, "height": 800})
+    box = home.locator("#page-tabs").bounding_box()
+    assert box["x"] + box["width"] <= 360 and home.evaluate("document.documentElement.scrollWidth") <= 360
+    home.set_viewport_size({"width": 1000, "height": 900})
 
 
 def test_upload_saves_files_filters_them_and_asks_claude_to_index_once(server, library_page, tmp_path):
@@ -1577,11 +1592,10 @@ def test_the_home_page_is_the_dashboard_and_the_full_list_is_everything(server, 
 
 
 def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_and_tips(server, home):
-    assert home.locator("#help-link").inner_text() == "Help"
-    home.locator("#help-link").click()
+    home.locator("#page-tabs [data-tab='help']").click()
     home.locator(".help-section").first.wait_for()
-    assert home.locator("#home-title").inner_text() == "Help" and home.title() == "Help" and "help=1" in home.url
-    for hidden in ("#new-set", "#help-link", "#library-link", "#home-sort", "#set-picker", "#tools", "#fade-row"):
+    assert home.title() == "Help" and "help=1" in home.url
+    for hidden in ("#new-set", "#home-link", "#home-sort", "#set-picker", "#tools", "#fade-row"):
         assert not home.locator(hidden).is_visible(), hidden
     sections = home.locator(".help-section")
     assert sections.count() >= 25
@@ -1599,7 +1613,7 @@ def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_
     assert "token=" not in home.url, "the private key stays out of the address bar"
     assert home.evaluate("sessionStorage.getItem('worksheet-token')") == server.token, "but this tab keeps it"
     home.locator("#theme-toggle").click()
-    home.locator("#home-link").click()
+    home.locator("#page-tabs [data-tab='dashboard']").click()
     home.locator("#new-set").wait_for()
 
 
@@ -1644,19 +1658,25 @@ def test_export_downloads_what_is_showing_and_import_brings_it_back(server, libr
     tab.locator(f"[data-library-file='{made['id']}'] [data-action='library-delete']").click()
     tab.wait_for_function('id => !document.querySelector(`[data-library-file="${id}"]`)', arg=made["id"])
     tab.select_option("[data-filter='class']", "")
-    tab.locator("#library-import-file").set_input_files(str(saved))
+    import_through_add_files(tab, saved)
     tab.locator(f"[data-library-file='{made['id']}']").wait_for()
     assert "Imported 1 file" in tab.locator("#toast").inner_text()
     assert server.tool("library_search", query="exporting safe keeping")["hits"][0]["file"] == made["id"]
 
-    tab.locator("#library-import-file").set_input_files(str(saved))
+    import_through_add_files(tab, saved)
     tab.wait_for_function("document.getElementById('toast').textContent.includes('already here')")
     bad = tmp_path / "bad.zip"
     bad.write_bytes(b"not a zip")
-    tab.locator("#library-import-file").set_input_files(str(bad))
+    import_through_add_files(tab, bad)
     tab.wait_for_function("document.getElementById('toast').textContent.includes(\"isn't a library export\")")
     tab.errors.clear()
-    assert tab.locator("#library-export").is_visible() and tab.locator("#library-import").is_visible()
+    assert tab.locator("#library-export").is_visible() and tab.locator("#library-add").is_visible()
+
+
+def import_through_add_files(tab, path):
+    tab.locator("#library-add").click()
+    tab.locator("#library-files").set_input_files(str(path))
+    tab.locator("#library-submit").click()
 
 
 def test_export_and_import_need_the_private_key(server):
@@ -1750,7 +1770,7 @@ def test_the_new_form_starts_a_course_and_it_shows_on_the_courses_page(server, h
     assert "(pass as intention): class" in sent["text"] and "Read a lead sheet" in sent["text"]
     assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0, "course requests live on the Courses page"
 
-    home.locator("#courses-link").click()
+    home.locator("#page-tabs [data-tab='courses']").click()
     home.locator(f".set-row[data-request='{sent['id']}']").wait_for()
     made = server.tool("course_create", goal=goal, intention="class", end_goal="Read a lead sheet", request_id=sent["id"])
     row = home.locator(f".set-row[data-course='{made['course']}']")
@@ -1763,7 +1783,7 @@ def test_the_new_form_starts_a_course_and_it_shows_on_the_courses_page(server, h
     home.go_back()
     home.locator(f".set-row[data-course='{made['course']}']").wait_for()
     assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0
-    assert f"token={server.token}" in home.locator("#home-link").get_attribute("href")
+    assert f"token={server.token}" in home.locator("#page-tabs [data-tab='dashboard']").get_attribute("href")
     home.screenshot(path=SHOTS / f"60-courses-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
 
 
@@ -1778,7 +1798,7 @@ def test_the_course_page_shows_statuses_and_generate_sends_a_request(server, hom
     assert "Locked" in locked.inner_text() and "Needs: Orbit shapes" in locked.inner_text()
     assert locked.locator("[data-generate]").count() == 0
     assert "Concise, worked examples first" in home.locator(".course-plan").inner_text()
-    for link in ("#home-link", ".back-link"):
+    for link in ("#page-tabs [data-tab='dashboard']", ".back-link"):
         assert f"token={server.token}" in home.locator(link).get_attribute("href"), link
     home.screenshot(path=SHOTS / f"61-course-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
 
@@ -1880,10 +1900,10 @@ def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
     card = home.locator(".topic-card[data-topic-card='spanish']")
     assert "1 quiz" in card.inner_text() and "Languages" in card.inner_text()
 
-    home.locator(".area-chip", has_text="Science").click()
+    home.select_option("[data-area]", "Science")
     assert home.locator(".topic-card[data-topic-card='spanish']").count() == 0
     assert home.locator(".topic-card[data-topic-card='chemistry']").count() == 1
-    home.locator(".area-chip", has_text="All areas").click()
+    home.select_option("[data-area]", "")
 
     home.fill("#dash-search", "verb")
     home.locator(f".dash-results .set-row[data-set='{quiz['set']}']").wait_for()
@@ -1892,20 +1912,16 @@ def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
     home.fill("#dash-search", "")
     assert home.locator(".dash-recent").is_visible()
 
-    home.locator("[data-make='quiz']").click()
-    assert home.locator("#new-kind").input_value() == "quiz" and home.locator("#new-style").is_visible()
-    home.locator("#new-cancel").click()
 
     card.click()
     home.wait_for_url("**topic=Spanish**")
     home.locator(f".topic-group[data-topic='spanish'] .set-row[data-set='{quiz['set']}']").wait_for()
     assert home.locator(".topic-group").count() == 1 and home.locator("#home-title").inner_text() == "Spanish"
-    assert home.locator("#home-link").inner_text() == "Dashboard"
-    home.locator("#home-link").click()
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Everything"
+    home.locator("#page-tabs [data-tab='dashboard']").click()
     home.locator(".dashboard").wait_for()
-    for place in ("Everything", "Library", "Courses", "Help"):
-        assert home.locator(".dash-places a", has_text=place).count() == 1, place
-    home.locator(".dash-places a", has_text="Everything").click()
+    assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Everything", "Library", "Courses", "Help"]
+    home.locator("#page-tabs [data-tab='everything']").click()
     home.wait_for_url("**all=1**")
     home.wait_for_function("document.getElementById('home-title').textContent === 'Everything'")
     assert home.locator("#home-sort").is_visible()

@@ -293,6 +293,9 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 :root[data-page="library"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root[data-page="courses"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #help-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root[data-page="course"] :is(#home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
+:root:not([data-page="worksheet"]) #home-link,
+:root[data-page="worksheet"] #page-tabs,
+:root:is([data-page="home"], [data-page="library"], [data-page="courses"], [data-page="help"]) #home-title { display: none !important; }
 :root[data-page="worksheet"] :is(#home-title, #home-sort-label, #home-filter-label, #home-topic-label, #new-set, #help-link, #library-link, #courses-link, #library-add, #doc-print) { display: none !important; }
 .button-link { font-size: 15px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 .button-link:hover { border-color: var(--accent); }
@@ -414,18 +417,10 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .dashboard h2 { font-size: 16px; margin: 22px 0 8px; }
 .dash-search { display: block; margin: 4px 0 14px; }
 .dash-search input { width: 100%; font-size: 17px; padding: 10px 12px; border-radius: 8px; }
-.dash-actions, .dash-places { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
-.dash-actions button { font-size: 14px; }
-.dash-places a { flex: 1 1 150px; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; color: inherit; text-decoration: none; }
-.dash-places a:hover, .dash-places a:focus-visible { border-color: var(--accent); }
-.dash-places strong { display: block; }
 .dash-more { display: inline-block; margin: 2px 0 0; font-size: 14px; color: var(--accent); }
 .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
 .dash-toolbar .spacer { flex: 1; }
 .dash-toolbar label { font-size: 14px; color: var(--muted); }
-.area-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.area-chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; }
-.area-chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .topic-card { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; color: inherit; text-decoration: none; min-width: 0; }
 .topic-card:hover, .topic-card:focus-visible { border-color: var(--accent); }
@@ -433,6 +428,11 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .topic-card .chip { margin-left: 6px; }
 .topic-card .muted { font-size: 13px; margin-top: 4px; }
 .dash-results h2:first-child { margin-top: 4px; }
+/* Page tabs: one row that scrolls sideways on a narrow screen instead of wrapping. */
+#page-tabs { display: flex; gap: 2px; overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+#page-tabs a { flex: none; padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 15px; white-space: nowrap; }
+#page-tabs a:hover, #page-tabs a:focus-visible { color: var(--ink); background: var(--soft); }
+#page-tabs a[aria-current="page"] { color: var(--ink); background: var(--soft); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
 #toast {
   position: fixed;
   bottom: 16px;
