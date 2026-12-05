@@ -14,6 +14,15 @@ your computer, and anything Claude reads goes to Anthropic under your own Claude
 
 Developed and tested on Linux. It's written to work on macOS and Windows, but hasn't been tested there.
 
+### On a Mac
+
+The Python that comes with a Mac is 3.9, which is too old. Install a newer one from
+[python.org](https://www.python.org/downloads/) or with [Homebrew](https://brew.sh): `brew install python`.
+The first `/worksheet` finds either one, even when Claude Code runs from the desktop app or an editor.
+For the library, `brew install poppler` reads PDFs, and LibreOffice (`brew install --cask libreoffice`,
+or the download from libreoffice.org) converts Word and PowerPoint files; both are found where those put them.
+The page opens in your default browser, and works in Safari, Chrome and Firefox. Shortcuts use ⌘ instead of Ctrl.
+
 ## Install
 
 At the prompt of a Claude Code terminal session:

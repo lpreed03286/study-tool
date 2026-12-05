@@ -1657,7 +1657,7 @@ function docSourceList(cited) {
 
 function docSourceNote(doc, hasSources) {
   if (hasSources) {
-    return "Written by Claude. Each link opens the source, and the quote listed with it shows what to look for: use Ctrl+F if the page doesn't jump there. A confirmed quote shows the source contains that passage, not that Claude's explanation of it is right. SymPy checks only what's labeled as verified.";
+    return `Written by Claude. Each link opens the source, and the quote listed with it shows what to look for: use ${MOD}+F if the page doesn't jump there. A confirmed quote shows the source contains that passage, not that Claude's explanation of it is right. SymPy checks only what's labeled as verified.`;
   }
   const book = bookName(doc.textbook);
   const from = doc.source === "pdf" ? "the pages you provided" : `general knowledge${book ? ` of ${book}` : ""}, not the book's pages`;
@@ -2161,7 +2161,7 @@ function questionBox(block) {
   });
   const form = el("div", { class: "doc-q-form" }, field, el("div", { class: "doc-q-actions" }, send,
     block === null ? null : el("button", { type: "button", text: "Close", onclick: () => { box.hidden = true; } }),
-    el("span", { class: "muted", text: "Ctrl+Enter sends" })));
+    el("span", { class: "muted", text: `${MOD}+Enter sends` })));
   const box = el("div", { class: "doc-questions", hidden: block !== null }, el("div", { class: "doc-q-list" }), form);
   docQuestions.boxes.set(block, box);
   return box;

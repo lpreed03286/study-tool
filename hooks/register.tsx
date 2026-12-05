@@ -3,7 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 const PLUGIN = 'math-worksheet'
 // The first folder is where an existing install keeps its data, so it stays in use.
 const DATA_FOLDERS = ['.local/share/mae692-worksheets', '.local/share/math-worksheet']
-const PYTHON_PACKAGES = ['sympy==1.14.0', 'mpmath>=1.3,<2']
+// certifi is for Pythons with no certificates of their own, such as python.org's on a Mac.
+const PYTHON_PACKAGES = ['sympy==1.14.0', 'mpmath>=1.3,<2', 'certifi']
 const ASK_MODEL = 'opus'
 const ASK_TIMEOUT_MS = 120_000
 const START_TIMEOUT_MS = 30_000
@@ -433,15 +434,36 @@ async function works($: EngineInterface, command: string[]): Promise<boolean> {
   return done?.exitCode === 0
 }
 
+// Where a Mac keeps Python when the session's PATH doesn't say: Homebrew, then python.org.
+const MAC_PYTHONS = [
+  '/opt/homebrew/bin/python3',
+  '/usr/local/bin/python3',
+  '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
+]
+const NEW_ENOUGH = ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']
+
+// The first Python 3.10 or newer. A Mac's own python3 is 3.9, or asks to install the
+// developer tools, so it's tried after the others.
+async function findPython($: EngineInterface): Promise<string[]> {
+  const named = ['python3.13', 'python3.12', 'python3.11', 'python3.10'].map(name => [name])
+  const mac = []
+  for (const path of MAC_PYTHONS) if (await exists($, path)) mac.push([path])
+  for (const python of [...named, ...mac, ['python3'], ['python'], ['py', '-3']]) {
+    if (await works($, [...python, ...NEW_ENOUGH])) return python
+  }
+  throw new Error(
+    'this needs Python 3.10 or newer, and the one here is older or missing. On a Mac, install it from python.org or with `brew install python`, then run /worksheet again',
+  )
+}
+
 // Nix if this computer has it, or else a virtual environment from its own Python.
 async function buildRuntime($: EngineInterface, environment: string): Promise<void> {
   if (await works($, ['nix', '--version'])) {
     const built = await $.process.run(['nix', 'build', `path:${$.plugin.root}#default`, '-o', environment], { timeoutMs: 600_000 })
     if (built.exitCode === 0) return
   }
-  const python = (await works($, ['python3', '--version'])) ? 'python3' : (await works($, ['python', '--version'])) ? 'python' : ''
-  if (!python) throw new Error('this needs Python 3.10 or newer. Install it, then run /worksheet again')
-  const venv = await $.process.run([python, '-m', 'venv', environment], { timeoutMs: 120_000 })
+  const python = await findPython($)
+  const venv = await $.process.run([...python, '-m', 'venv', environment], { timeoutMs: 120_000 })
   if (venv.exitCode !== 0) throw new Error(`Python couldn't make a virtual environment: ${venv.stderr.slice(-400)}`)
   const pip = (await exists($, `${environment}/Scripts/python.exe`)) ? `${environment}/Scripts/python.exe` : `${environment}/bin/python`
   const packages = await $.process.run([pip, '-m', 'pip', 'install', ...PYTHON_PACKAGES], { timeoutMs: 600_000 })

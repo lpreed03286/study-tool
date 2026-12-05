@@ -37,7 +37,8 @@ class time_limit:
 
     def __init__(self, seconds: float):
         self.seconds = seconds
-        self.armed = threading.current_thread() is threading.main_thread()
+        # Windows has no SIGALRM; the worker's own timeout still stops a hang there.
+        self.armed = threading.current_thread() is threading.main_thread() and hasattr(signal, "SIGALRM")
 
     def __enter__(self):
         if self.armed:

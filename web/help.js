@@ -1,5 +1,9 @@
 "use strict";
 
+// Shortcuts say ⌘ on a Mac. app.js uses this too, and loads after this file.
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || "");
+const MOD = MAC ? "⌘" : "Ctrl";
+
 // [[Label]] names something on screen. A test checks that each one really exists.
 const HELP_GROUPS = [
   {
@@ -191,7 +195,7 @@ const HELP_GROUPS = [
           "Claude reads the whole guide along with the part you asked about, and your earlier questions on that part, so you can ask follow-ups.",
           "Your questions and answers are saved with the guide, so they're still there next time. [[Remove]] deletes one.",
           "Answers are Claude's own explanation, not checked against your sources. Check anything important against your book.",
-          "Ctrl+Enter sends a question. Answered questions print with the guide, but the buttons and boxes don't.",
+          `${MOD}+Enter sends a question. Answered questions print with the guide, but the buttons and boxes don't.`,
         ],
       },
       {
@@ -230,7 +234,7 @@ const HELP_GROUPS = [
         what: "Written claims in new guides link to where they came from. A link opens the web page, or the right page of your own file. When something is saved, the server opens each cited page and confirms the quote is there.",
         example: "A definition shows Source: Your Chapter 11 slides, p. 5. Click it to open that page, then compare it with the quote in the Sources list at the end.",
         how: [
-          "The quote tells you what to look for. If the page doesn't jump to it, use Ctrl+F.",
+          `The quote tells you what to look for. If the page doesn't jump to it, use ${MOD}+F.`,
           "A confirmed quote shows the source says that passage, not that Claude's explanation of it is right.",
           "(not auto-checked) means a site blocked the check, or the page is a picture. Open it and check it yourself.",
           "Claude's own explanation, no source marks an analogy or explanation that's Claude's rather than a source's.",
@@ -336,7 +340,7 @@ const HELP_GROUPS = [
         how: [
           "Blank page: your browser may be blocking JavaScript for 127.0.0.1. In a blocker like uBlock Origin, turn off its JavaScript blocking for this site.",
           "Not authorised: the address is missing its private key. Use your bookmark, or run <code>/worksheet</code>.",
-          "A PDF, Word or PowerPoint file won't add: reading PDFs needs poppler-utils, and Word and PowerPoint need LibreOffice. The message names what's missing.",
+          "A PDF, Word or PowerPoint file won't add: reading PDFs needs poppler-utils (on a Mac, <code>brew install poppler</code>), and Word and PowerPoint need LibreOffice. The message names what's missing.",
           "Primes like $y'$ look tiny, or math looks wrong: your browser may be blocking website fonts. Allow them for this site.",
           "Stuck on Claude is making this: check the terminal for a question or permission prompt.",
           "A wrong grade you can't explain: tell Claude what you entered and which step it was, since it may be a real bug.",

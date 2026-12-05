@@ -124,6 +124,10 @@ class App:
             raise UserError(str(failure))
 
     def open_browser(self) -> str:
+        if sys.platform == "darwin":
+            # The Mac's default browser, whatever it is.
+            done = subprocess.run(["open", self.url], capture_output=True)
+            return "your default browser" if done.returncode == 0 else ""
         for command in (["librewolf", "--new-window", self.url], ["xdg-open", self.url]):
             try:
                 subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
@@ -131,7 +135,7 @@ class App:
                 return command[0]
             except FileNotFoundError:
                 continue
-        # macOS and Windows have neither, and Python knows their default browser.
+        # Windows has neither, and Python knows its default browser.
         return "your default browser" if webbrowser.open(self.url) else ""
 
     def status(self) -> dict:

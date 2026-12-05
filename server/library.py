@@ -18,6 +18,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from programs import program
 from storage import read_json, write_json
 
 OFFICE = {".pptx", ".ppt", ".odp", ".docx", ".doc", ".odt", ".rtf"}
@@ -45,7 +46,7 @@ class LibraryError(Exception):
 
 def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(command, capture_output=True, timeout=timeout)
+        return subprocess.run([program(command[0]), *command[1:]], capture_output=True, timeout=timeout)
     except FileNotFoundError:
         raise LibraryError(f"This needs {command[0]}, which isn't installed.")
     except subprocess.TimeoutExpired:
@@ -56,7 +57,7 @@ def _to_pdf(original: Path, folder: Path) -> Path:
     """Office files become PDFs, so they have real page numbers and a page to link to."""
     with tempfile.TemporaryDirectory() as profile:
         # Its own profile, so this works while LibreOffice is open.
-        _run(["soffice", "--headless", f"-env:UserInstallation=file://{profile}", "--convert-to", "pdf",
+        _run(["soffice", "--headless", f"-env:UserInstallation={Path(profile).as_uri()}", "--convert-to", "pdf",
               "--outdir", str(folder), str(original)], CONVERT_SECONDS)
     made = folder / f"{original.stem}.pdf"
     if not made.exists():

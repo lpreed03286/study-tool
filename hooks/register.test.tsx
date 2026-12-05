@@ -71,7 +71,8 @@ test('a request from the page becomes a prompt, and a refused one is reported ba
   expect(reported).toEqual([{ id: 'two', reason: 'A hook refused it.' }])
 })
 
-function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>) {
+// newEnough: the Pythons that pass the 3.10 check; any other answers it like an older one.
+function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>, newEnough = ['python3']) {
   on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
   on('tool.register', (_: unknown, e: { name: string }) => ({ value: { tool: `mcp__math-worksheet__${e.name}` } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
@@ -86,6 +87,7 @@ function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>) 
     ran.push([...e.argv])
     const [program] = e.argv
     if (program === 'nix' && !nixWorks) return { deny: 'not found' }
+    if (e.argv.includes('-c') && !newEnough.includes(program)) return { value: { exitCode: 1, stdout: '', stderr: '' } }
     if (e.argv.includes('venv')) files.add('/home/student/.local/share/math-worksheet/python-env/bin/python')
     if (e.argv.includes('pip')) files.add('/home/student/.local/share/math-worksheet/python-env/bin/python3')
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
@@ -112,6 +114,29 @@ test('someone without Nix gets a virtual environment with the packages, in a neu
   expect(ran.some(c => c.join(' ') === `python3 -m venv ${env}`)).toBe(true)
   expect(ran.some(c => c[0] === `${env}/bin/python` && c.includes('sympy==1.14.0'))).toBe(true)
   expect(ran.some(c => c[0] === `${env}/bin/python3` && c.some(a => a.endsWith('server/server.py')))).toBe(true)
+})
+
+test("a Mac whose own python3 is too old uses Homebrew's, even off the PATH", async ($, on) => {
+  const ran: string[][] = []
+  const brew = '/opt/homebrew/bin/python3'
+  setUp(on, false, ran, new Set([brew]), [brew])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const opened = await $.command.run({ command: 'worksheet', args: '' } as never)
+  await new Promise(done => setTimeout(done, 20))
+
+  expect(JSON.stringify(opened)).toContain('Opened the worksheet')
+  expect(ran.some(c => c.join(' ') === `${brew} -m venv /home/student/.local/share/math-worksheet/python-env`)).toBe(true)
+  expect(ran.some(c => c[0] === 'python3' && c.includes('venv'))).toBe(false)
+})
+
+test('with no Python 3.10 anywhere, it says how to get one', async ($, on) => {
+  const ran: string[][] = []
+  setUp(on, false, ran, new Set(), [])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const opened = await $.command.run({ command: 'worksheet', args: '' } as never)
+
+  expect(JSON.stringify(opened)).toContain('Python 3.10 or newer')
+  expect(ran.some(c => c.includes('venv'))).toBe(false)
 })
 
 test('an existing install keeps its data folder and builds nothing', async ($, on) => {

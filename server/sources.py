@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import html
 import ipaddress
+import os
 import re
 import shutil
 import socket
@@ -26,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from library import Library, LibraryError
+from programs import program
 
 CONFIRMED = "confirmed"  # The quote was found in the page's text.
 UNCHECKED = "unchecked"  # The page couldn't be read automatically, and the page says so.
@@ -90,7 +92,7 @@ def pdf_text(path: Path, page: int | None = None) -> str | None:
     """None if there's no pdftotext here, since that says nothing about the source."""
     pages = ["-f", str(page), "-l", str(page)] if page else []
     try:
-        done = subprocess.run(["pdftotext", *pages, str(path), "-"], capture_output=True, timeout=60)
+        done = subprocess.run([program("pdftotext"), *pages, str(path), "-"], capture_output=True, timeout=60)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     return done.stdout.decode(errors="replace") if done.returncode == 0 else None
@@ -98,7 +100,7 @@ def pdf_text(path: Path, page: int | None = None) -> str | None:
 
 def pdf_page_count(path: Path) -> int | None:
     try:
-        done = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True, timeout=30)
+        done = subprocess.run([program("pdfinfo"), str(path)], capture_output=True, text=True, timeout=30)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     found = re.search(r"^Pages:\s+(\d+)", done.stdout, re.M)
@@ -117,6 +119,19 @@ def _refuse_private(url: str) -> None:
             raise Refused(f"{host} is a private address, which a student can't check")
 
 
+def _tls() -> ssl.SSLContext:
+    """Python from python.org on a Mac has no certificates until its installer step is run,
+    so certifi's are used then, instead of calling every site unreachable."""
+    paths = ssl.get_default_verify_paths()
+    if not any(path and os.path.exists(path) for path in (paths.cafile, paths.capath)):
+        try:
+            import certifi
+            return ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            pass
+    return ssl.create_default_context()
+
+
 def _opener(allow_local: bool):
     class Redirects(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -126,7 +141,7 @@ def _opener(allow_local: bool):
                 _refuse_private(newurl)
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-    return urllib.request.build_opener(Redirects)
+    return urllib.request.build_opener(Redirects, urllib.request.HTTPSHandler(context=_tls()))
 
 
 def fetch(url: str, allow_local: bool = False) -> Page:
