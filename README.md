@@ -58,6 +58,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/equiv.py         exact equality: disproof by evaluation, then symbolic proof
     server/grade.py         one mathematical check per step type
     server/methods.py       the method repertoire; keys computed by SymPy
+    server/methods_series.py  Bernoulli, power series and Frobenius; series checked term by term
     server/verify.py        independent verification of every key
     server/engine.py        worksheet rules, progress, error log, coverage
     server/server.py        local web server

@@ -364,10 +364,17 @@ class Library:
         return lines
 
     def read(self, file_id: str, pages: list[int]) -> dict:
+        """With no pages named, a short file comes back whole; a long one says to choose."""
         entry = self.get(file_id)
+        unit = entry["unit"]
+        if not pages:
+            if entry["pages"] > MAX_READ_PAGES:
+                raise LibraryError(f"{entry['name']} has {entry['pages']} {unit}s, more than the {MAX_READ_PAGES} that can be read at once. "
+                                   "Name the pages you need, or use outline or search first.")
+            pages = list(range(1, entry["pages"] + 1))
         wanted = sorted({int(page) for page in pages if 1 <= int(page) <= entry["pages"]})
         if not wanted:
-            raise LibraryError(f"{entry['name']} has pages 1 to {entry['pages']}.")
+            raise LibraryError(f"None of those are in {entry['name']}, which has {unit}s 1 to {entry['pages']}.")
         if len(wanted) > MAX_READ_PAGES:
             raise LibraryError(f"That's {len(wanted)} pages, and the limit is {MAX_READ_PAGES} at a time. Search for what you need first.")
         unread = self._unread(entry)

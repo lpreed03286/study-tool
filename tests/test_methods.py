@@ -16,6 +16,9 @@ def test_sample_passes_full_verification(method, spec):
     verified = plan["verified"]
     assert verified["checkers"] == "passed"
     assert verified["exact"] == "passed"
+    if plan.get("kind") == "series":
+        assert verified["series_residual"].startswith("zero through"), verified
+        return
     assert verified["residual"] in ("proved", "numeric")
     assert "agrees" in verified["numeric"], verified
 
@@ -244,3 +247,80 @@ def test_general_solution_written_as_the_answer_box_writes_y_of_x(answer):
 def test_y_of_x_on_the_left_still_gets_the_answer_checked():
     wrong = verdict(plan_for("constant_coefficient_homogeneous", "y''+3y'+2y=0"), "y_h", r"y\left(x\right)=c_1e^{x}+c_2e^{2x}")
     assert wrong.status == INCORRECT and "left side" not in wrong.message
+
+
+# --- Bernoulli, power series and Frobenius ---------------------------------------
+
+
+def test_bernoulli_reduces_to_a_linear_ode_and_solves_the_ivp():
+    plan = plan_for("bernoulli", "y'+y=y^2", ic=["y(0)=\\frac{1}{2}"])
+    assert [s["id"] for s in plan["steps"]] == ["identify", "reduce", "mu", "u", "general", "ivp"]
+    assert verdict(plan, "identify", "p = 1, g = 1, a = 2").status == CORRECT
+    assert verdict(plan, "reduce", "P = -1, R = -1").status == CORRECT
+    assert verdict(plan, "reduce", "P = 1, R = 1").status == INCORRECT
+    assert verdict(plan, "u", "u = 1 + Ke^{x}").status == CORRECT, "any constant name"
+    assert verdict(plan, "general", "y = \\frac{1}{1 + Ce^{x}}").status == CORRECT
+    assert verdict(plan, "ivp", "y = \\frac{1}{1+e^{x}}").status == CORRECT
+
+
+def test_bernoulli_with_a_larger_power_takes_the_implicit_form():
+    plan = plan_for("bernoulli", "y'+y=y^3")
+    assert verdict(plan, "general", "y^{-2} = 1 + Ce^{2x}").status == CORRECT
+    assert verdict(plan, "general", "y^{-2} = 1 + Ce^{x}").status == INCORRECT
+
+
+@pytest.mark.parametrize("statement, ic, why", [
+    ("y'+y=x", None, "of the form"),
+    ("y'+y=y^{\\frac{1}{2}}", None, "whole-number exponent"),
+    ("y'+y=y^3", ["y(0)=1"], "initial conditions"),
+])
+def test_bernoulli_refuses_what_it_cannot_do(statement, ic, why):
+    with pytest.raises(NotApplicable, match=why):
+        plan_for("bernoulli", statement, **({"ic": ic} if ic else {}))
+
+
+def test_power_series_coefficients_and_series_are_checked_exactly():
+    plan = plan_for("power_series", "y''+y=0")
+    good = "a_2 = -\\frac{a_0}{2}, a_3 = -\\frac{a_1}{6}, a_4 = \\frac{a_0}{24}, a_5 = \\frac{a_1}{120}"
+    assert verdict(plan, "coefficients", good).status == CORRECT
+    assert verdict(plan, "coefficients", good.replace("24", "12")).status == INCORRECT
+    assert verdict(plan, "series", "y = a_0(1 - \\frac{x^2}{2} + \\frac{x^4}{24}) + a_1(x - \\frac{x^3}{6} + \\frac{x^5}{120})").status == CORRECT
+    assert step(plan, "recursion")["check"]["kind"] == "discussion", "the recursion is judged, against SymPy's"
+
+
+def test_frobenius_case_one_gives_both_series():
+    plan = plan_for("frobenius", "2xy''+y'+y=0")
+    assert verdict(plan, "singular", "b_0 = \\frac{1}{2}, c_0 = 0").status == CORRECT
+    assert verdict(plan, "indicial", "2r^2 - r = 0").status == CORRECT, "any multiple of the indicial equation"
+    assert verdict(plan, "roots", "0, \\frac{1}{2}").status == CORRECT
+    assert step(plan, "case")["check"]["key"].startswith("Case 1")
+    assert verdict(plan, "coefficients1", "a_1 = -\\frac{a_0}{3}, a_2 = \\frac{a_0}{30}, a_3 = -\\frac{a_0}{630}, a_4 = \\frac{a_0}{22680}").status == CORRECT
+    assert {"solution1", "solution2"} <= {s["id"] for s in plan["steps"]}
+
+
+@pytest.mark.parametrize("statement, case", [("x^2y''+xy'+x^2y=0", "Case 2"), ("x^2y''+xy'+(x^2-\\frac{1}{4})y=0", "Case 3")])
+def test_frobenius_cases_two_and_three_ask_for_the_form_of_y2(statement, case):
+    plan = plan_for("frobenius", statement)
+    assert step(plan, "case")["check"]["key"].startswith(case)
+    assert "solution2" not in {s["id"] for s in plan["steps"]} and step(plan, "second_form")
+
+
+@pytest.mark.parametrize("method, statement, why", [
+    ("frobenius", "y''+y=0", "ordinary point"),
+    ("power_series", "x^2y''+xy'+y=0", "singular point"),
+    ("frobenius", "x^3y''+y=0", "regular singular"),
+    ("power_series", "y''+y=x", "homogeneous"),
+])
+def test_series_methods_send_each_ode_to_the_right_method(method, statement, why):
+    with pytest.raises(NotApplicable, match=why):
+        plan_for(method, statement)
+
+
+def test_a_wrong_series_coefficient_fails_verification():
+    from grade import dump
+    from verify import VerificationFailed, verify_plan
+    plan = plan_for("power_series", "y''+y=0")
+    x, a0, a1 = sp.symbols("x a_0 a_1")
+    plan["series"][0]["series"] = dump(a0 + a1 * x - a0 * x**2 / 2 - a1 * x**3 / 6 + a0 * x**4 / 12)
+    with pytest.raises(VerificationFailed, match="leaves terms"):
+        verify_plan(plan)

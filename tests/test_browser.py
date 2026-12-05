@@ -598,14 +598,13 @@ def make_set(server, title, **extra):
 def test_worksheet_address_alone_opens_the_dashboard_and_its_controls_stay_out_of_the_way(server, home):
     made = make_set(server, "Listed set", difficulty="harder")
     home.goto(server.url)
-    row = home.locator(f".dash-recent .set-row[data-set='{made}']")
+    row = home.locator(f".dash-list .set-row[data-set='{made}']")
     row.wait_for()
     assert "Listed set" in row.inner_text() and "Harder" in row.inner_text() and "0 of 2 done" in row.inner_text()
     assert "Sections 2.7, 1.5" in row.inner_text()
-    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#home-link", "#home-sort", "#home-filter"):
+    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#home-link"):
         assert not home.locator(hidden).is_visible(), hidden
     home.screenshot(path=SHOTS / f"20-home-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
-    home.goto(f"{server.url}&all=1")
 
 
 def test_a_row_opens_the_unchanged_worksheet_and_the_link_returns(server, home):
@@ -615,7 +614,7 @@ def test_a_row_opens_the_unchanged_worksheet_and_the_link_returns(server, home):
     home.wait_for_selector("math-field[data-open='true']")
     for shown in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools"):
         assert home.locator(shown).is_visible(), shown
-    for hidden in ("#new-set", "#home-sort", "#home-title"):
+    for hidden in ("#new-set", "#home-title"):
         assert not home.locator(hidden).is_visible(), hidden
     assert "Challenge" in home.locator("#book").inner_text()
     home.locator("#home-link").click()
@@ -635,18 +634,19 @@ def test_typing_in_a_worksheet_survives_the_trip_to_the_list(server, home):
 
 
 def test_sorting_reorders_and_is_remembered(server, home):
-    make_set(server, "Zeta set")
-    make_set(server, "Alpha set")
+    stamp = str(time.time_ns())
+    make_set(server, f"Zeta {stamp}")
+    make_set(server, f"Alpha {stamp}")
     home.reload()
+    home.fill("#dash-search", stamp)
     home.locator(".set-row[data-set]").first.wait_for()
-    home.select_option("#home-sort", "title")
-    names = home.locator(".set-row[data-set] .name").all_inner_texts()
-    assert names == sorted(names, key=str.lower) or names.index("Alpha set") < names.index("Zeta set")
-    home.select_option("#home-sort", "newest")
-    assert home.locator(".set-row[data-set] .name").first.inner_text() == "Alpha set"
+    home.select_option("[data-dash='sort']", "title")
+    assert home.locator(".set-row[data-set] .name").all_inner_texts() == [f"Alpha {stamp}", f"Zeta {stamp}"]
+    home.select_option("[data-dash='sort']", "newest")
+    assert home.locator(".set-row[data-set] .name").first.inner_text() == f"Alpha {stamp}"
     home.reload()
-    home.locator(".set-row[data-set]").first.wait_for()
-    assert home.locator("#home-sort").input_value() == "newest"
+    home.locator(".dashboard").wait_for()
+    assert home.locator("[data-dash='sort']").input_value() == "newest"
 
 
 def type_book(home, name, edition=""):
@@ -973,13 +973,15 @@ def guide(server):
 
 def test_a_study_guide_lists_opens_and_draws_every_block(server, home, guide):
     home.reload()
+    home.locator(".dashboard").wait_for()
+    home.select_option("[data-dash='kind']", "study_guide")
     row = home.locator(f".set-row[data-doc='{guide}']")
     row.wait_for()
     assert "Study guide" in row.inner_text() and "MAE 692" in row.inner_text()
     row.click()
     home.locator(".doc").wait_for()
     assert home.title().startswith("Guide") and home.locator("#home-title").inner_text().startswith("Guide")
-    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#new-set", "#home-sort"):
+    for hidden in ("#set-picker", "#exam-toggle-label", "#fade-row", "#tabs", "#tools", "#new-set"):
         assert not home.locator(hidden).is_visible(), hidden
     assert home.locator(".doc-body h2").inner_text() == "Damped motion"
     assert home.locator(".doc .katex-error").count() == 0 and home.locator(".doc .katex").count() >= 5
@@ -1001,7 +1003,8 @@ def test_a_study_guide_lists_opens_and_draws_every_block(server, home, guide):
     home.screenshot(path=SHOTS / f"30-guide-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png", full_page=True)
 
     home.locator("#page-tabs [data-tab='dashboard']").click()
-    home.locator(f".dash-recent .set-row[data-doc='{guide}']").wait_for()
+    home.locator(".dashboard").wait_for()
+    home.select_option("[data-dash='kind']", "")
 
 
 def test_a_question_on_a_guide_part_is_answered_under_it_and_kept(server, home, guide):
@@ -1132,17 +1135,17 @@ def test_the_list_can_show_one_kind(server, home, guide):
     worksheet = make_set(server, "Worksheet to filter")
     home.reload()
     home.locator(f".set-row[data-set='{worksheet}']").wait_for()
-    home.select_option("#home-filter", "equation_sheet")
+    home.select_option("[data-dash='kind']", "equation_sheet")
     assert home.locator(f".set-row[data-doc='{sheet}']").count() == 1
     assert home.locator(f".set-row[data-doc='{guide}']").count() == 0 and home.locator(".set-row[data-set]").count() == 0
-    home.select_option("#home-filter", "worksheet")
+    home.select_option("[data-dash='kind']", "worksheet")
     assert home.locator(f".set-row[data-set='{worksheet}']").count() == 1 and home.locator(".set-row[data-doc]").count() == 0
-    home.select_option("#home-sort", "progress")
+    home.select_option("[data-dash='sort']", "progress")
     home.reload()
     home.locator(".set-row").first.wait_for()
-    assert home.locator("#home-filter").input_value() == "worksheet"
-    home.select_option("#home-filter", "all")
-    home.select_option("#home-sort", "recent")
+    assert home.locator("[data-dash='kind']").input_value() == "worksheet"
+    home.select_option("[data-dash='kind']", "")
+    home.select_option("[data-dash='sort']", "recent")
 
 
 class SourceSite:
@@ -1610,18 +1613,19 @@ def test_a_guide_can_cite_a_library_page(server, home):
     assert link.inner_text() == "[1] My notes, part 1" and link.get_attribute("href").startswith(f"/file/{made['id']}?") and link.get_attribute("href").endswith("#page=1")
 
 
-def test_the_home_page_is_the_dashboard_and_the_full_list_is_everything(server, home):
-    assert home.locator("#home-title").inner_text() == "Everything" and home.title() == "Everything"
-    home.goto(server.url)
+def test_the_home_page_is_the_dashboard_and_old_list_links_open_it(server, home):
     home.locator(".dashboard").wait_for()
     assert home.locator("#home-title").inner_text() == "Dashboard" and home.title() == "Study dashboard"
+    assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Library", "Statistics", "Help"]
+    soon = home.locator("#page-tabs [data-tab='statistics']")
+    assert soon.get_attribute("aria-disabled") == "true" and soon.get_attribute("href") is None, "a placeholder for now"
 
 
 def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_and_tips(server, home):
     home.locator("#page-tabs [data-tab='help']").click()
     home.locator(".help-section").first.wait_for()
     assert home.title() == "Help" and "help=1" in home.url
-    for hidden in ("#new-set", "#home-link", "#home-sort", "#set-picker", "#tools", "#fade-row"):
+    for hidden in ("#new-set", "#home-link", "#set-picker", "#tools", "#fade-row"):
         assert not home.locator(hidden).is_visible(), hidden
     sections = home.locator(".help-section")
     assert sections.count() >= 25
@@ -1776,7 +1780,7 @@ def wait_for_prompt(server, before):
     raise AssertionError("no prompt was sent")
 
 
-def test_the_new_form_starts_a_course_and_it_shows_on_the_courses_page(server, home):
+def test_the_new_form_starts_a_course_and_it_shows_on_the_dashboard(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
     home.select_option("#new-kind", "course")
@@ -1796,23 +1800,25 @@ def test_the_new_form_starts_a_course_and_it_shows_on_the_courses_page(server, h
     sent = wait_for_prompt(server, before)
     assert "make-course" in sent["text"] and goal in sent["text"] and "2 hours" in sent["text"]
     assert "(pass as intention): class" in sent["text"] and "Read a lead sheet" in sent["text"]
-    assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0, "course requests live on the Courses page"
-
-    home.locator("#page-tabs [data-tab='courses']").click()
     home.locator(f".set-row[data-request='{sent['id']}']").wait_for()
+
     made = server.tool("course_create", goal=goal, intention="class", end_goal="Read a lead sheet", request_id=sent["id"])
     row = home.locator(f".set-row[data-course='{made['course']}']")
     row.wait_for(timeout=8000)
     assert "Experimental" in row.inner_text() and "Researching" in row.inner_text()
+    assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0
     row.click()
     home.locator("[data-aims]").wait_for()
     assert "For a class or exam" in home.locator("[data-aims]").inner_text()
     assert "By the end: Read a lead sheet" in home.locator("[data-aims]").inner_text()
-    home.go_back()
+    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Dashboard", "a course is part of the dashboard"
+    home.locator(".back-link").click()
+    home.locator(".dashboard").wait_for()
+    home.select_option("[data-dash='kind']", "course")
     home.locator(f".set-row[data-course='{made['course']}']").wait_for()
-    assert home.locator(f".set-row[data-request='{sent['id']}']").count() == 0
     assert f"token={server.token}" in home.locator("#page-tabs [data-tab='dashboard']").get_attribute("href")
     home.screenshot(path=SHOTS / f"60-courses-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    home.select_option("[data-dash='kind']", "")
 
 
 def test_the_course_page_shows_statuses_and_generate_sends_a_request(server, home, course_site):
@@ -1887,34 +1893,30 @@ def test_course_check_items_take_choices_and_a_number_with_its_unit(server, home
     assert "Available" in home.locator(".course-section[data-section='c1-s2']").inner_text()
 
 
-def test_home_groups_everything_by_area_then_topic_and_starts_new_work_on_a_topic(server, home):
+def test_area_narrows_the_topic_menu_and_the_filters_combine(server, home):
+    stamp = str(time.time_ns())
     item = {"kind": "multiple_choice", "prompt": "Which law says orbits are ellipses?", "objective": "Kepler",
             "options": ["First", "Second"], "correct": 0, "nudge": "N", "method_hint": "M", "own_words": True}
     problem = {"statement": "\\text{Kepler}", "method": "course_items", "section": "1", "topic": "Kepler", "items": [item]}
-    made = server.tool("create_set", title="Kepler quiz", textbook={}, topic="Orbital mechanics", area="Science", problems=[problem])
-    assert made["created"], made
+    orbits = server.tool("create_set", title=f"Kepler quiz {stamp}", textbook={}, topic=f"Orbits {stamp}", area=f"Space {stamp}", problems=[problem])
+    verbs = server.tool("create_set", title=f"Verb quiz {stamp}", textbook={}, topic=f"Verbs {stamp}", area=f"Words {stamp}", problems=[problem])
     home.reload()
-    home.wait_for_selector("#main .set-row")
-    home.select_option("#home-topic", "")
-    group = home.locator(".topic-group[data-topic='orbital mechanics']")
-    group.wait_for()
-    assert "1 quiz" in group.locator(".topic-head").inner_text()
-    assert group.locator(f".set-row[data-set='{made['set']}'] .chip", has_text="Quiz").count() == 1
-    assert home.locator(".area-heading", has_text="Science").count() == 1
-
-    home.select_option("#home-topic", "orbital mechanics")
-    assert home.locator(".topic-group").count() == 1
-    home.select_option("#home-topic", "*")
-    assert home.locator(".topic-group").count() == 0 and home.locator(f".set-row[data-set='{made['set']}']").count() == 1
-    home.select_option("#home-topic", "")
-
-    group.get_by_role("button", name="New on this").click()
-    home.wait_for_function("document.getElementById('new-topic-pick').value === 'Orbital mechanics'")
-    assert not home.locator("#new-area-box").is_visible(), "its area comes with it"
-    home.locator("#new-cancel").click()
+    home.locator(f".set-row[data-set='{orbits['set']}']").wait_for()
+    assert home.locator(f".set-row[data-set='{orbits['set']}'] .chip", has_text="Quiz").count() == 1
+    home.select_option("[data-dash='area']", f"Space {stamp}")
+    topics = home.locator("[data-dash='topic'] option").all_inner_texts()
+    assert f"Orbits {stamp}" in topics and f"Verbs {stamp}" not in topics, "an area holds topics"
+    assert home.locator(f".set-row[data-set='{verbs['set']}']").count() == 0
+    home.select_option("[data-dash='topic']", label=f"Orbits {stamp}")
+    assert home.locator(".set-row[data-set]").count() == 1
+    home.select_option("[data-dash='kind']", "study_guide")
+    assert home.locator(".set-row[data-set]").count() == 0 and "Nothing matches" in home.locator(".dash-list").inner_text()
+    home.locator("button", has_text="Clear search and filters").click()
+    home.locator(f".set-row[data-set='{verbs['set']}']").wait_for()
+    assert home.locator("[data-dash='area']").input_value() == "" and home.locator("[data-dash='kind']").input_value() == ""
 
 
-def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
+def test_the_dashboard_searches_and_a_topic_link_opens_it_filtered(server, home):
     item = {"kind": "multiple_choice", "prompt": "Which tense is hablo?", "objective": "Tenses",
             "options": ["Present", "Past"], "correct": 0, "nudge": "N", "method_hint": "M", "own_words": True}
     problem = {"statement": "\\text{Verbs}", "method": "course_items", "section": "1", "topic": "Verbs", "items": [item]}
@@ -1923,36 +1925,18 @@ def test_the_dashboard_finds_things_and_gets_to_everything_else(server, home):
     assert quiz["created"] and other["created"]
     home.goto(server.url)
     home.locator(".dashboard").wait_for()
-    assert home.locator("#home-title").inner_text() == "Dashboard"
-    assert home.locator(f".dash-recent .set-row[data-set='{other['set']}']").count() == 1
-    card = home.locator(".topic-card[data-topic-card='spanish']")
-    assert "1 quiz" in card.inner_text() and "Languages" in card.inner_text()
-
-    home.select_option("[data-area]", "Science")
-    assert home.locator(".topic-card[data-topic-card='spanish']").count() == 0
-    assert home.locator(".topic-card[data-topic-card='chemistry']").count() == 1
-    home.select_option("[data-area]", "")
-
-    home.fill("#dash-search", "verb")
-    home.locator(f".dash-results .set-row[data-set='{quiz['set']}']").wait_for()
-    assert home.locator(f".dash-results .set-row[data-set='{other['set']}']").count() == 0
-    assert not home.locator(".dash-recent").is_visible()
+    home.locator(f".dash-list .set-row[data-set='{other['set']}']").wait_for()
+    home.fill("#dash-search", "verb spanish")
+    home.locator(f".dash-list .set-row[data-set='{quiz['set']}']").wait_for()
+    assert home.locator(f".dash-list .set-row[data-set='{other['set']}']").count() == 0
+    assert "of" in home.locator(".dash-list .library-count").inner_text()
     home.fill("#dash-search", "")
-    assert home.locator(".dash-recent").is_visible()
+    home.locator(f".dash-list .set-row[data-set='{other['set']}']").wait_for()
 
-
-    card.click()
-    home.wait_for_url("**topic=Spanish**")
-    home.locator(f".topic-group[data-topic='spanish'] .set-row[data-set='{quiz['set']}']").wait_for()
-    assert home.locator(".topic-group").count() == 1 and home.locator("#home-title").inner_text() == "Spanish"
-    assert home.locator("#page-tabs [aria-current='page']").inner_text() == "Dashboard"
-    home.locator("#page-tabs [data-tab='dashboard']").click()
-    home.locator(".dashboard").wait_for()
-    assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Library", "Courses", "Help"]
-    home.goto(f"{server.url}&all=1")
-    home.wait_for_url("**all=1**")
-    home.wait_for_function("document.getElementById('home-title').textContent === 'Everything'")
-    assert home.locator("#home-sort").is_visible()
+    home.goto(f"{server.url}&topic=Spanish")
+    home.locator(f".set-row[data-set='{quiz['set']}']").wait_for()
+    assert home.locator("[data-dash='topic']").input_value() == "spanish"
+    assert home.locator(f".set-row[data-set='{other['set']}']").count() == 0
 
 
 def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server, home):
@@ -1990,7 +1974,7 @@ def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server
     home.locator(f".set-row[data-request='{mine[0]['id']}']").wait_for()
 
 
-def test_claude_can_decide_the_topic_from_uploads_and_a_topic_page_splits_its_sections(server, home, tmp_path):
+def test_claude_can_decide_the_topic_from_uploads_and_the_section_menu_splits_sections(server, home, tmp_path):
     notes = tmp_path / "decide-notes.txt"
     notes.write_text("Photosynthesis turns light energy into chemical energy stored in glucose inside the chloroplast.")
     home.locator("#new-set").click()
@@ -2024,9 +2008,9 @@ def test_claude_can_decide_the_topic_from_uploads_and_a_topic_page_splits_its_se
         {"statement": "\\text{Q}", "method": "course_items", "section": "2.10", "topic": "T", "items": [item]}])
     home.goto(f"{server.url}&topic=MAE 692")
     home.locator(f".set-row[data-set='{alone['set']}']").wait_for()
-    assert home.locator("#home-section option").all_inner_texts() == ["All sections", "2.5", "2.10", "4.3"]
-    home.select_option("#home-section", "4.3")
+    assert home.locator("[data-dash='section'] option").all_inner_texts() == ["All sections", "2.5", "2.10", "4.3"]
+    home.select_option("[data-dash='section']", "4.3")
     assert home.locator(f".set-row[data-set='{alone['set']}']").count() == 0
     assert home.locator(f".set-row[data-set='{combined['set']}']").count() == 1
-    home.select_option("#home-section", "2.10")
+    home.select_option("[data-dash='section']", "2.10")
     assert home.locator(".set-row[data-set]").count() == 2

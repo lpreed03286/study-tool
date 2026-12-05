@@ -21,26 +21,16 @@ const HELP_GROUPS = [
       },
       {
         id: "dashboard", title: "The dashboard",
-        what: "Your home page: search, what's being made, your most recent work, and your topics.",
-        example: "Type verbs in the search box to find every quiz, guide, topic and library file about verbs. Clear it to see the dashboard again.",
+        what: "Your home page: one list of every worksheet, quiz, study guide, equation sheet and course, with search, filters and sorting, and what Claude is making right now.",
+        example: "To find your Kreyszig section 2.10 work, set Topic to MAE 692 and Section to 2.10, or just type 2.10 in the search box.",
         how: [
-          "Recent work shows the five things you opened or made last. [[See all]] opens the full list in Everything.",
-          "Topic cards show what each topic holds and when you last used it. Narrow them to one area with the Area menu, and sort them by recently used, name or most in it. Click a card to see that topic's things.",
-          "[[New]] at the top makes a worksheet, quiz, study guide, equation sheet or course.",
-          "The tabs at the top left switch between [[Dashboard]], [[Library]], [[Courses]] and [[Help]] from any page. Inside a worksheet, [[Dashboard]] takes you back.",
-        ],
-      },
-      {
-        id: "home", title: "Everything, and each topic",
-        what: "Every worksheet, quiz, study guide, equation sheet and course you've made, grouped by area and then by topic, with filters and sorting.",
-        example: "To find your physics guides, set [[Show]] to Study guides and [[Sort by]] to Name, then click a row to open it.",
-        how: [
-          "A topic is whatever you're learning: a class like MATH 201, or Orbital mechanics, or Spanish. An area like Science or Languages is an optional shelf of topics. You give both in the [[New]] form, and a course is its own topic.",
-          "Each topic shows what it holds and how many library files it has. Its [[Library files]] link opens those files, and [[New on this]] starts the form on that topic.",
-          "[[Topics]] shows one topic, all of them grouped, or one list with no groups.",
-          "[[Sort by]], [[Show]] and [[Topics]] remember your choice for next time.",
+          "Search looks through titles, topics, areas, kinds, textbooks and sections, and lists library files whose names match, with a link to search inside them.",
+          "Filter by Area, Topic, Kind and Section. An area is a broad shelf, like Science or Languages, holding topics such as MAE 692 or Spanish, so choosing an area narrows the Topic menu. Section appears once a topic is chosen, and a set that lists several sections shows under each one.",
+          "Sort by recently used, newest, name or least finished. The list shows 20 at a time, with [[Show more]] for the rest.",
+          "Your search, filters and sort are remembered. [[Clear search and filters]] shows everything again.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
-          "A topic card on the dashboard opens this page on just that topic. Its Section menu shows what covers one section, and a set that lists several sections together shows under each of them.",
+          "[[New]] at the top makes a worksheet or quiz, study guide, equation sheet or course. Courses are listed here with everything else.",
+          "The tabs at the top left switch between [[Dashboard]], [[Library]] and [[Help]] from any page. [[Statistics]] is a placeholder for later. Inside a worksheet, [[Dashboard]] takes you back.",
           "The sun and moon button at the top right switches between light and dark colors on any page.",
         ],
       },
@@ -50,6 +40,7 @@ const HELP_GROUPS = [
         example: "Choose Study guide, then enter Physics, Giancoli, 7th edition and Chapter 11: oscillations and waves. In the focus box, write: I'm struggling with resonance, so keep it simple.",
         how: [
           "Topic, area and textbook list what you've used before. Tick New to type one instead. An existing topic brings its area with it.",
+          "Under Sections or topics, tick Let Claude choose them from my files and textbook, and Claude picks the sections your references cover, matched to the textbook's numbering, each on its own.",
           "Choose any mix of kinds of questions: step-by-step math, concept questions, multiple choice, true or false, written or numeric answers.",
           "Extras like a textbook, your library files, uploads, a focus or your own problems stay hidden until you tick them.",
           "Be specific in the focus box. It's the best way to shape what you get.",
@@ -322,7 +313,7 @@ const HELP_GROUPS = [
     sections: [
       {
         id: "courses", title: "Courses (experimental)",
-        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. The [[Courses]] tab lists yours. Courses are experimental, so expect rough edges.",
+        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. They're listed on the dashboard with everything else; set Kind to Courses to see just them. Courses are experimental, so expect rough edges.",
         example: "Press [[New]], choose Course (experimental), and write Orbital mechanics. Set what it's for to A project, add A CubeSat project at school, and for the end write: plan a satellite's orbit and work out its period. Claude researches it, then agrees a teaching style, the kinds of checks, how much counts as mastered, and a syllabus with you in the terminal.",
         how: [
           "What it's for and the end goal shape the course: an exam course sticks to the exam's scope, and a project course skips theory the project doesn't need. The syllabus is planned backward from your end goal.",

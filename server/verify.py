@@ -12,6 +12,9 @@ Each route is independent of how the template got its answer:
              fail it. A grader that accepts anything would be caught here.
   exact      no decimals anywhere in a key
 
+A series answer (power series, Frobenius) is a truncated sum, so it is substituted into the
+ODE and every power of x through the truncation has to cancel exactly.
+
 A system adds the matrix exponential: y(t) must equal exp(At) y(0), which uses no
 eigenvectors at all. Its critical point is classified twice, by the p, q, Delta
 criteria and by the eigenvalues, and the two must match.
@@ -49,6 +52,8 @@ def verify_plan(plan: dict) -> dict:
         return _verify_concept(plan)
     if plan.get("kind") == "course":
         return _verify_course(plan)
+    if plan.get("kind") == "series":
+        return _verify_series(plan)
     x = sp.Symbol(plan["x"])
     residual = load(plan["residual"])
     order = plan["order"]
@@ -341,6 +346,32 @@ def _verify_ivp(plan, residual, x, order, domain) -> str:
         if not compare(at, load(value)).equal:
             raise VerificationFailed(f"the IVP solution misses a condition: y^({k})({x0}) is {at}")
     return "met"
+
+
+def _verify_series(plan: dict) -> dict:
+    """Substituted into the ODE, a truncated series must leave nothing through its last power.
+    That's checked here from the ODE alone, apart from the recursion the template used."""
+    x = sp.Symbol(plan["x"], positive=True)
+    residual = load(plan["residual"]).subs(sp.Symbol(plan["x"]), x)
+    report: dict = {"sympy_version": sp.__version__}
+    checked = []
+    for solution in plan["series"]:
+        series = load(solution["series"]).subs(sp.Symbol(plan["x"]), x)
+        r, terms, shift = load(solution["r"]), solution["terms"], solution["shift"]
+        free = series.free_symbols - {x}
+        if len(free) < 1 or sp.simplify(series) == 0:
+            raise VerificationFailed("the series has no arbitrary coefficient")
+        with time_limit(DSOLVE_SECONDS):
+            left = sp.expand(sp.powsimp(sp.expand(_substituted(residual, series, x, plan["order"]) * x ** (-r - shift))))
+            poly = sp.Poly(left, x)
+        low = [poly.coeff_monomial(x**j) for j in range(terms + 1)]
+        if any(sp.simplify(c) != 0 for c in low):
+            raise VerificationFailed(f"substituted into the ODE, the series leaves terms below x^{terms}: {low}")
+        checked.append(f"zero through x^{terms} (r = {r})")
+    report["series_residual"] = "; ".join(checked)
+    report["checkers"] = _self_test(plan)
+    report["exact"] = _no_decimals(plan)
+    return report
 
 
 def _verify_concept(plan: dict) -> dict:

@@ -25,7 +25,10 @@ def _source_lines(form: dict) -> list[str]:
         lines.append(f"Area: {form['area']}")
     if form["book"]:
         lines.append(f"Textbook: {form['book']}" + (f", {form['edition']} edition" if form["edition"] else ""))
-    if form["topics"]:
+    if form.get("topics_decide"):
+        lines.append("Sections or topics: choose them for me from my reference files" + (" and match them to the textbook's sections"
+                     if form.get("book") else "") + ". List each section on its own, never several in one, and tell me which you chose.")
+    elif form["topics"]:
         lines.append(f"Sections or topics: {form['topics']}")
     return lines
 

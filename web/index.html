@@ -13,7 +13,7 @@
       try { theme = localStorage.getItem("worksheet-theme") || "dark"; } catch (e) {}
       document.documentElement.dataset.theme = theme;
       var query = new URLSearchParams(location.search);
-      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("course") ? "course" : query.has("courses") ? "courses" : query.has("all") || query.has("topic") ? "materials" : "home";
+      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("course") ? "course" : query.has("courses") ? "courses" : "home";
     })();
     // First, so a failure in anything below is shown on the page, not silent.
     (function () {
@@ -57,7 +57,7 @@
         <nav id="page-tabs" aria-label="Pages">
           <a data-tab="dashboard" href="?">Dashboard</a>
           <a data-tab="library" href="?">Library</a>
-          <a data-tab="courses" href="?">Courses</a>
+          <a data-tab="statistics" class="tab-soon" aria-disabled="true" title="Statistics are coming later">Statistics</a>
           <a data-tab="help" href="?">Help</a>
         </nav>
         <a id="home-link" href="?">Dashboard</a>
@@ -75,32 +75,6 @@
         <label id="exam-toggle-label"><input type="checkbox" id="exam-toggle"> Exam mode</label>
         <button id="theme-toggle" type="button" class="icon-button"></button>
       </div>
-    </div>
-    <div id="filter-row">
-      <label id="home-filter-label">Show
-        <select id="home-filter">
-          <option value="all">Everything</option>
-          <option value="worksheet">Worksheets</option>
-          <option value="quiz">Quizzes</option>
-          <option value="study_guide">Study guides</option>
-          <option value="equation_sheet">Equation sheets</option>
-          <option value="course">Courses</option>
-        </select>
-      </label>
-      <label id="home-topic-label">Topics
-        <select id="home-topic"><option value="">Grouped by topic</option><option value="*">One list</option></select>
-      </label>
-      <label id="home-section-label" hidden>Section
-        <select id="home-section"><option value="">All sections</option></select>
-      </label>
-      <label id="home-sort-label">Sort by
-        <select id="home-sort">
-          <option value="recent">Last opened</option>
-          <option value="newest">Newest</option>
-          <option value="title">Name</option>
-          <option value="progress">Least finished</option>
-        </select>
-      </label>
     </div>
     <nav id="tabs" role="tablist" aria-label="Problems"></nav>
     <div id="fade-row">
@@ -205,6 +179,7 @@
         <span class="field-label">Sections or topics to cover</span>
         <div id="new-section-choices" class="choice-chips pick-choose"></div>
         <label class="check pick-toggle"><input type="checkbox" id="new-topics-new"> Something new</label>
+        <label class="check" id="new-topics-decide-box"><input type="checkbox" id="new-topics-decide"> Let Claude choose them from my files and textbook</label>
         <label class="pick-new">Sections or topics <input id="new-topics" type="text" placeholder="5.1-5.3, or power series solutions"></label>
       </div>
 
@@ -227,7 +202,7 @@
       <!-- Extras: each stays out of the way until its box is ticked. -->
       <div class="new-extras">
         <div class="not-course">
-          <label class="check"><input type="checkbox" id="new-book-on" data-reveals="new-book-box"> From a textbook</label>
+          <label class="check"><input type="checkbox" id="new-book-on" data-reveals="new-book-box"> Use a textbook reference</label>
           <div id="new-book-box" class="reveal pick" data-pick="book" hidden>
             <label class="pick-choose">Textbook <select id="new-book-pick"></select></label>
             <label class="check pick-toggle"><input type="checkbox" id="new-book-new"> New textbook</label>

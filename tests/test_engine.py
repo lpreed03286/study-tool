@@ -15,6 +15,7 @@ SERVER = Path(__file__).resolve().parent.parent / "server"
 sys.path.insert(0, str(SERVER))
 
 from engine import Engine, UserError, seal  # noqa: E402
+from library import LibraryError  # noqa: E402
 from server import Worker  # noqa: E402
 
 
@@ -762,3 +763,25 @@ def test_claude_files_uploads_under_the_topic_it_chose(world, tmp_path):
     engine.library_set_topic([notes["id"]], "HIST 201", "History")
     assert engine.library.get(notes["id"])["class_name"] == "HIST 201"
     assert engine.home_view()["topics"] == [{"topic": "HIST 201", "area": "History", "files": 1}]
+
+
+def test_claude_can_choose_the_sections_from_the_material(world, tmp_path):
+    engine, claude = world
+    with pytest.raises(UserError, match="To let Claude choose the sections"):
+        engine.request_set({"kind": "worksheet", "types": ["steps"], "topics_decide": True})
+    notes = add_notes(engine, tmp_path, class_name="MAE 692")
+    engine.request_set({"kind": "worksheet", "types": ["steps"], "topics_decide": True, "files": [notes["id"]],
+                        "book": "Kreyszig", "topics": "ignored"})
+    sent = claude.asks[-1]["text"]
+    assert "choose them for me from my reference files and match them to the textbook's sections" in sent
+    assert "List each section on its own" in sent
+    assert engine._load_requests()[-1]["form"]["topics"] == ""
+
+
+def test_a_short_library_file_reads_whole_without_naming_pages(world, tmp_path):
+    engine, _ = world
+    notes = add_notes(engine, tmp_path)
+    read = engine.library.read(notes["id"], [])
+    assert [page["page"] for page in read["pages"]] == [1] and "Thirteenth" in read["pages"][0]["text"]
+    with pytest.raises(LibraryError, match="None of those"):
+        engine.library.read(notes["id"], [9])

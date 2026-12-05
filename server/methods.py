@@ -892,7 +892,8 @@ def load_repertoire_module(path: Path) -> Method:
 
 def all_methods(validated_paths: list[Path] | None = None) -> dict[str, Method]:
     from methods_extra import METHODS as EXTRA  # It builds on this module.
-    methods = {m.id: m for m in [*BUILT_IN, *EXTRA]}
+    from methods_series import METHODS as SERIES
+    methods = {m.id: m for m in [*BUILT_IN, *EXTRA, *SERIES]}
     for path in validated_paths or []:
         method = load_repertoire_module(path)
         methods[method.id] = method

@@ -629,13 +629,20 @@ class Engine:
         decide = bool(form.get("topic_decide"))
         if decide:
             clean["subject"] = ""
-        if kind == "quiz" and not (clean["topics"] or clean["pages"] or clean["library_class"] or files):
+        # Claude picks the sections from the material, so a section counts as given.
+        sections_decided = bool(form.get("topics_decide"))
+        if sections_decided:
+            if not (files or clean["library_class"] or clean["pages"] or clean["book"]):
+                raise UserError("To let Claude choose the sections, upload files, choose library files or name a textbook.")
+            clean["topics"] = ""
+        covered = bool(clean["topics"]) or sections_decided
+        if kind == "quiz" and not (covered or clean["pages"] or clean["library_class"] or files):
             raise UserError("Give the topics, upload your reference files or choose a library class for the quiz.")
-        if kind not in ("worksheet", "quiz") and not (clean["topics"] or files):
+        if kind not in ("worksheet", "quiz") and not (covered or files):
             raise UserError("Give the sections or topics it should cover, or upload the files it's from.")
-        if kind == "worksheet" and "steps" in types and not clean["typed"] and not ((clean["book"] or files) and clean["topics"]):
+        if kind == "worksheet" and "steps" in types and not clean["typed"] and not ((clean["book"] or files or clean["library_class"]) and covered):
             raise UserError("Give the textbook and the sections or topics, or type your own problems.")
-        if kind == "worksheet" and "steps" not in types and not (clean["topics"] or clean["library_class"] or files):
+        if kind == "worksheet" and "steps" not in types and not (covered or clean["library_class"] or files):
             raise UserError("Give the sections or topics, upload your reference files or choose library files.")
         difficulty = form.get("difficulty") or "textbook"
         if difficulty not in DIFFICULTIES:
@@ -654,7 +661,8 @@ class Engine:
                 raise UserError(f"{Path(page).name} can't be quoted from here. Use a PDF or photo, or add it to your library first.")
         return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages, "files": files,
                 "examples": bool(form.get("examples")), "figures": bool(form.get("figures")),
-                **({"types": types} if types else {}), **({"topic_decide": True} if decide else {})}
+                **({"types": types} if types else {}), **({"topic_decide": True} if decide else {}),
+                **({"topics_decide": True} if sections_decided else {})}
 
     @staticmethod
     def _types(kind: str, form: dict) -> list[str]:
