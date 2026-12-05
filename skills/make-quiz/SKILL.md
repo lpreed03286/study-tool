@@ -69,7 +69,7 @@ A request from the New form brings its files along anyway. The server refuses an
       "answer": "...", "nudge": "...", "method_hint": "...", "sources": [...]}]}]}
 ```
 
-`textbook.name` is the topic or the main reference, since the page shows it. `section` is the reference's chapter, week or section, or the topic if it has none. `statement` is a short `\text{...}` title for the group.
+`textbook.name` is the topic or the main reference, since the page shows it. `section` is the reference's chapter, week or section, or the topic if it has none: one per problem, so a quiz over three sections is three problems. If one problem truly spans several, list them separated by commas (`"2.5, 2.10, 4.3"`), and the page keeps each one separate. `statement` is a short `\text{...}` title for the group.
 
 It's all or nothing: if any item fails, `failed` says which and why, and nothing is saved. Fix those and call again.
 

@@ -732,6 +732,33 @@ def test_the_kinds_of_questions_chosen_reach_claude(world):
     assert "step-by-step problems and written answers" in sent and "Leave out the concept questions" in sent
     assert "written answers items too, as one course_items problem" in sent
     engine.request_set({"kind": "worksheet", "topics": "Kepler", "types": ["multiple_choice"]})
-    assert "Don't make step-by-step problems" in claude.asks[-1]["text"]
+    assert "make-quiz" in claude.asks[-1]["text"], "no step-by-step problems means it's made as a quiz"
     engine.request_set({"kind": "quiz", "topics": "WWI", "style": "multiple_choice"})
     assert engine._load_requests()[-1]["form"]["types"] == ["multiple_choice"], "a request from before types still works"
+
+
+def test_combined_sections_are_kept_separate():
+    from engine import split_sections
+    assert split_sections("2.5, 2.10, 4.3") == ["2.5", "2.10", "4.3"]
+    assert split_sections("§2.5; 2.10 and 4.3") == ["2.5", "2.10", "4.3"]
+    assert split_sections("5.1-5.3") == ["5.1-5.3"]
+    assert split_sections("") == []
+
+
+def test_a_worksheet_without_step_by_step_problems_is_made_as_a_quiz(world):
+    engine, claude = world
+    engine.request_set({"kind": "worksheet", "topics": "Kepler", "types": ["concept", "multiple_choice"], "topic_decide": True,
+                        "subject": "ignored"})
+    sent = claude.asks[-1]["text"]
+    assert "make-quiz" in sent and "concept questions and multiple choice" in sent and "decide it for me" in sent
+    assert engine._load_requests()[-1]["form"]["subject"] == ""
+
+
+def test_claude_files_uploads_under_the_topic_it_chose(world, tmp_path):
+    engine, _ = world
+    notes = add_notes(engine, tmp_path, class_name="Unsorted")
+    with pytest.raises(UserError):
+        engine.library_set_topic([notes["id"]], "Unsorted")
+    engine.library_set_topic([notes["id"]], "HIST 201", "History")
+    assert engine.library.get(notes["id"])["class_name"] == "HIST 201"
+    assert engine.home_view()["topics"] == [{"topic": "HIST 201", "area": "History", "files": 1}]

@@ -15,7 +15,11 @@ DOC_NAMES = {"study_guide": "study guide", "equation_sheet": "equation sheet"}
 
 def _source_lines(form: dict) -> list[str]:
     lines = []
-    if form.get("subject"):
+    if form.get("topic_decide"):
+        lines.append("Topic: decide it for me from my reference files and the sections. Reuse one of my topics when it fits "
+                     "(library_overview lists them), or name a new one, and pass it to create_set or create_doc as topic, with an area."
+                     + (" Then file the files I uploaded under it with library_set_topic." if form.get("files") else ""))
+    elif form.get("subject"):
         lines.append(f"Topic: {form['subject']}")
     if form.get("area"):
         lines.append(f"Area: {form['area']}")
@@ -76,7 +80,10 @@ def _new_quiz(form: dict, request_id: str) -> str:
     lines = ["Make me a quiz with the make-quiz skill. I asked for it with the form on the worksheet page.",
              *_source_lines(form)]
     lines.append(f"Number of questions: {form['count']}")
-    lines.append(f"Kinds of questions, only these, spread across the quiz: {_type_list(form.get('types') or ['multiple_choice', 'short_answer'])}")
+    types = [t for t in form.get("types") or ["multiple_choice", "short_answer"] if t != "steps"]
+    lines.append(f"Kinds of questions, only these, spread across the quiz: {_type_list(types)}")
+    if "concept" in types:
+        lines.append("Concept questions go first, as one concept_questions problem, as the make-set skill's step 6 describes.")
     lines.append(f"Difficulty: {form['difficulty']}")
     if form["focus"]:
         lines.append(f"What to focus on: {form['focus']}")
@@ -152,7 +159,7 @@ def new_set(form: dict, request_id: str) -> str:
         return new_course(form, request_id)
     if form.get("kind") in COURSE_ASKS:
         return course_step(form, request_id)
-    if form.get("kind") == "quiz":
+    if form.get("kind") == "quiz" or (form.get("kind") == "worksheet" and "steps" not in (form.get("types") or ["steps"])):
         return _new_quiz(form, request_id)
     if form.get("kind", "worksheet") != "worksheet":
         return _new_doc(form, request_id)
@@ -161,8 +168,6 @@ def new_set(form: dict, request_id: str) -> str:
     types = form.get("types") or ["steps", "concept"]
     lines.append(f"Number of problems, not counting the concept questions: {form['count']}")
     lines.append(f"Kinds of questions: {_type_list(types)}")
-    if "steps" not in types:
-        lines.append("Don't make step-by-step problems; every problem is a course_items problem of the kinds above, as the make-quiz skill describes.")
     if "concept" not in types:
         lines.append("Leave out the concept questions.")
     items = [TYPE_NAMES[t] for t in types if t not in ("steps", "concept")]

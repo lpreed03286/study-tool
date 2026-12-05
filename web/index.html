@@ -90,6 +90,9 @@
       <label id="home-topic-label">Topics
         <select id="home-topic"><option value="">Grouped by topic</option><option value="*">One list</option></select>
       </label>
+      <label id="home-section-label" hidden>Section
+        <select id="home-section"><option value="">All sections</option></select>
+      </label>
       <label id="home-sort-label">Sort by
         <select id="home-sort">
           <option value="recent">Last opened</option>
@@ -142,8 +145,7 @@
       <h2>Make something new</h2>
       <label>What to make
         <select id="new-kind">
-          <option value="worksheet">Worksheet</option>
-          <option value="quiz">Quiz (any subject)</option>
+          <option value="worksheet">Worksheet or quiz</option>
           <option value="study_guide">Study guide</option>
           <option value="equation_sheet">Equation sheet</option>
           <option value="course">Course (experimental)</option>
@@ -191,8 +193,8 @@
 
       <fieldset class="only-set new-types">
         <legend>Kinds of questions (choose any)</legend>
-        <label class="check only-worksheet"><input type="checkbox" name="new-type" value="steps"> Step-by-step math</label>
-        <label class="check only-worksheet"><input type="checkbox" name="new-type" value="concept"> Concept questions</label>
+        <label class="check"><input type="checkbox" name="new-type" value="steps"> Step-by-step math (ODEs)</label>
+        <label class="check"><input type="checkbox" name="new-type" value="concept"> Concept questions</label>
         <label class="check"><input type="checkbox" name="new-type" value="multiple_choice"> Multiple choice</label>
         <label class="check"><input type="checkbox" name="new-type" value="true_false"> True or false</label>
         <label class="check"><input type="checkbox" name="new-type" value="short_answer"> Written answers</label>
@@ -207,7 +209,7 @@
       </div>
 
       <div class="form-pair only-set">
-        <label>Number of problems <input id="new-count" type="number" min="1" max="30" step="1" placeholder="8"></label>
+        <label>Number of questions <input id="new-count" type="number" min="1" max="30" step="1" placeholder="8"></label>
         <label>Difficulty
           <select id="new-difficulty">
             <option value="textbook">Textbook level</option>
@@ -239,7 +241,7 @@
           <label class="check"><input type="checkbox" id="new-library-on" data-reveals="new-library-box"> Use my library files</label>
           <div id="new-library-box" class="reveal" hidden>
             <label>Library files on <select id="new-library-class"></select></label>
-            <p class="muted only-quiz">Every question is taken from them and quotes the passage it comes from.</p>
+            <p class="muted only-set">Every question is taken from them and quotes the passage it comes from.</p>
           </div>
         </div>
         <div class="not-course">

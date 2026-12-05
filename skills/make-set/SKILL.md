@@ -102,7 +102,7 @@ This problem needs no `check_coverage` or `record_coverage` entry. Each question
 - **Statements** in LaTeX. First-order and higher: `y''+3y'+2y=3e^{2x}`. Exact: `(2xy+1)dx+(x^2+3)dy=0`. Initial conditions go in `ic`: `["y(0)=1", "y'(0)=0"]`.
 - **Exact numbers**: fractions, never decimals.
 - **Systems** for `linear_system`: `y_1'=-4y_1+y_2,\\quad y_2'=y_1-4y_2`, with `ic` like `["y_1(0)=2", "y_2(0)=0"]`. Give an initial condition when you want the time plot too. `context` is an optional sentence shown above a problem, for a model such as mixing tanks.
-- Each problem has `statement`, `method`, `section`, `topic`. Keep the student's typed problems word for word, and set `origin: "typed"` on the request if all of them are typed.
+- Each problem has `statement`, `method`, `section`, `topic`. `section` is one section. The concept questions may cover several: list them separated by commas (`"2.5, 2.10, 4.3"`), and the page keeps each one separate. Keep the student's typed problems word for word, and set `origin: "typed"` on the request if all of them are typed.
 - Don't write answers. The server computes and verifies every key.
 
 ## 8. Write the book notes

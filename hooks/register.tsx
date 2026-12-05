@@ -433,6 +433,20 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: 'library_set_topic',
+    description:
+      'Files library files under a topic, and optionally an area. Use it for files the student uploaded with "let Claude decide", once you have chosen the topic, so they leave Unsorted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        files: { type: 'array', items: { type: 'string' }, description: 'Library file ids' },
+        topic: { type: 'string' },
+        area: { type: 'string' },
+      },
+      required: ['files', 'topic'],
+    },
+  },
+  {
     name: 'system_check',
     description:
       "Which system this is (macOS, Windows, WSL or which Linux), its package manager, and which optional programs are missing, with the command that installs each one here. Use it when a library file can't be read, a PDF quote can't be checked, or the student asks about setup.",

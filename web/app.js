@@ -1283,8 +1283,9 @@ function renderMaterials(library) {
   const everything = [...library.sets, ...library.docs, ...(library.courses || [])];
   fillTopicPicker(everything, library.topics || []);
   const view = $("home-topic").value;
+  const section = fillSectionPicker(everything, view);
   const items = everything.filter((item) => (shown === "all" || homeKind(item) === shown)
-    && (!view || view === "*" || topicKey(item.topic) === view));
+    && (!view || view === "*" || topicKey(item.topic) === view) && (!section || (item.sections || []).includes(section)));
   items.sort(SORTS[$("home-sort").value] || SORTS.recent);
   // Indexing has its own status on the Library page.
   const made = library.requests.filter((request) => request.form.kind !== "index" && !isCourseRequest(request));
@@ -1430,6 +1431,19 @@ function renderSearch(results, everything, summaries) {
     el("p", {}, inside));
 }
 
+// One topic's sections, each its own choice even when a set lists several together.
+function fillSectionPicker(items, view) {
+  const picker = $("home-section");
+  const one = view && view !== "*";
+  const sections = one ? [...new Set(items.filter((item) => topicKey(item.topic) === view).flatMap((item) => item.sections || []))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
+  const current = sections.includes(picker.value) ? picker.value : "";
+  picker.replaceChildren(el("option", { value: "", text: "All sections" }), ...sections.map((value) => el("option", { value, text: value })));
+  picker.value = current;
+  $("home-section-label").hidden = !sections.length;
+  return current;
+}
+
 function homeRow(item) {
   if (item.phase) return courseRow(item);
   return item.kind ? docRow(item) : setRow(item);
@@ -1548,7 +1562,7 @@ async function uploadNewFiles() {
   const chosenClass = $("new-library-on").checked ? $("new-library-class").value : "";
   const details = chosenClass
     ? { ...newUpload.classes[chosenClass], doc_type: "Reference" }
-    : { class_name: topicValue(), subject: areaValue(), doc_type: "Reference" };
+    : { class_name: topicDecided() ? UNSORTED_TOPIC : topicValue(), subject: areaValue(), doc_type: "Reference" };
   if (!details.class_name && !details.class_number) {
     throw new Error("Choose or type a topic, so your files can be filed in your library.");
   }
@@ -1584,6 +1598,10 @@ function topicAreas() {
 
 // --- The New form's picks: a list of what exists, or a box to type something new ---
 
+// Claude reads the references and picks the topic, or makes one; uploads wait under Unsorted until then.
+const DECIDE_TOPIC = "__decide__";
+const UNSORTED_TOPIC = "Unsorted";
+const topicDecided = () => !pickIsNew("topic") && $("new-topic-pick").value === DECIDE_TOPIC;
 const pickBox = (name) => document.querySelector(`#new-form [data-pick="${name}"]`);
 const pickIsNew = (name) => pickBox(name).dataset.none === "1" || pickBox(name).querySelector(".pick-toggle input").checked;
 const books = [];
@@ -1618,7 +1636,8 @@ function fillPicks() {
   for (const name of [...(library.known_topics || []), ...made.map((item) => item.topic)]) {
     if (topicKey(name) && !topics.has(topicKey(name))) topics.set(topicKey(name), name);
   }
-  fillPick("topic", [...topics.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => [name, name]), "No topic");
+  fillPick("topic", [[DECIDE_TOPIC, "Let Claude decide from my files"],
+    ...[...topics.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => [name, name])], "No topic");
   fillPick("area", (library.areas || []).map((name) => [name, name]), "No area");
   books.length = 0;
   for (const item of made) {
@@ -1659,6 +1678,7 @@ function showAreaPick() {
 }
 
 function topicValue() {
+  if (topicDecided()) return "";
   return (pickIsNew("topic") ? $("new-subject").value : $("new-topic-pick").value).trim();
 }
 
@@ -1727,13 +1747,9 @@ function showKindFields() {
   const kind = $("new-kind").value;
   for (const node of document.querySelectorAll(".only-worksheet")) node.hidden = kind !== "worksheet";
   for (const node of document.querySelectorAll(".only-set")) node.hidden = kind !== "worksheet" && kind !== "quiz";
-  for (const node of document.querySelectorAll(".only-quiz")) node.hidden = kind !== "quiz";
   for (const node of document.querySelectorAll(".only-guide")) node.hidden = kind !== "study_guide";
   for (const node of document.querySelectorAll(".only-course")) node.hidden = kind !== "course";
   for (const node of document.querySelectorAll(".not-course")) node.hidden = kind === "course";
-  const steps = document.querySelector('#new-form input[name="new-type"][value="steps"]');
-  if (kind === "worksheet" && !chosenTypes().length) steps.checked = true;
-  $("new-count").closest("label").firstChild.textContent = kind === "quiz" ? "Number of questions " : "Number of problems ";
   showAreaPick();
 }
 
@@ -1747,7 +1763,7 @@ async function submitNewForm(event) {
     const files = kind === "course" ? [] : await uploadNewFiles();
     const book = bookValue();
     const form = {
-      files, kind, subject: topicValue(), area: areaValue(),
+      files, kind, subject: topicValue(), area: areaValue(), topic_decide: topicDecided(),
       library_class: $("new-library-on").checked ? $("new-library-class").value : "",
       examples: $("new-examples").checked, figures: $("new-figures").checked,
       book: book.name, edition: book.edition, topics: topicsValue(),
@@ -1790,6 +1806,7 @@ function setupHome() {
     pickBox(name).querySelector(".pick-toggle input").addEventListener("change", () => { showPick(name); if (name === "topic") fillSections(); });
   }
   for (const id of ["new-topic-pick", "new-subject", "new-book-pick", "new-book"]) $(id).addEventListener("change", fillSections);
+  $("home-section").addEventListener("change", () => { if (home.library) renderHome(home.library); });
   for (const toggle of document.querySelectorAll("#new-form [data-reveals]")) {
     toggle.addEventListener("change", () => { syncReveals(); if (toggle.id === "new-book-on") fillSections(); });
   }

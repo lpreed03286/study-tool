@@ -675,6 +675,7 @@ def test_new_form_sends_the_request_and_the_finished_set_replaces_its_row(server
     for empty in ("#new-book", "#new-edition", "#new-subject", "#new-area", "#new-count"):
         assert home.locator(empty).input_value() == "", f"{empty} starts empty, with only an example to type over"
     type_book(home, BOOK["name"], BOOK["edition"])
+    home.check("input[name='new-type'][value='steps']")
     home.screenshot(path=SHOTS / f"21-new-form-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
     type_sections(home, "1.5 and 2.7")
     home.fill("#new-count", "2")
@@ -707,7 +708,10 @@ def test_new_form_shows_a_refusal_and_stays_open(server, home):
     before = len(server.prompts)
     home.locator("#new-set").click()
     home.locator("#new-submit").click()
-    home.locator("#new-error").wait_for()
+    home.wait_for_function("document.getElementById('new-error').textContent.includes('kind of question')")
+    home.check("input[name='new-type'][value='steps']")
+    home.locator("#new-submit").click()
+    home.wait_for_function("document.getElementById('new-error').textContent.includes('textbook')")
     assert "textbook" in home.locator("#new-error").inner_text()
     assert home.locator("#new-dialog").is_visible()
     assert len(server.prompts) == before
@@ -720,10 +724,9 @@ def test_reference_files_uploaded_with_the_form_go_in_the_library_and_the_quiz_k
     notes.write_text("The Thirteenth Amendment abolished slavery in the United States in 1865.")
     before = len(server.prompts)
     home.locator("#new-set").click()
-    home.select_option("#new-kind", "quiz")
+    assert [o for o in home.locator("#new-kind option").all_inner_texts()][0] == "Worksheet or quiz"
     assert home.locator(".new-types").is_visible() and home.locator("#new-count").is_visible()
-    assert not home.locator("#new-typed-on").is_visible()
-    assert not home.locator("input[name='new-type'][value='steps']").is_visible(), "step-by-step math is for worksheets"
+    assert not home.locator("input[name='new-type']:checked").count(), "no kind is chosen for you"
     home.check("#new-upload-on")
     home.set_input_files("#new-files", str(notes))
     assert "reconstruction-notes.txt" in home.locator("#new-drop-text").inner_text()
@@ -1959,7 +1962,8 @@ def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server
     home.locator("#new-dialog").wait_for()
     for hidden in ("#new-book-box", "#new-library-box", "#new-upload-box", "#new-focus-box", "#new-typed-box", "#new-subject"):
         assert not home.locator(hidden).is_visible(), hidden
-    assert home.locator("input[name='new-type'][value='steps']").is_checked(), "a worksheet starts with its step-by-step problems"
+    assert not home.locator("input[name='new-type']:checked").count(), "no kind is chosen for you"
+    home.check("input[name='new-type'][value='steps']")
 
     home.check("#new-book-on")
     home.select_option("#new-book-pick", label=f"{BOOK['name']}, {BOOK['edition']} ed.")
@@ -1984,3 +1988,45 @@ def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server
     assert BOOK["name"] in sent and "Sections or topics: 2.7, 2.9" in sent, sent
     assert "Kinds of questions: step-by-step problems and true or false" in sent, sent
     home.locator(f".set-row[data-request='{mine[0]['id']}']").wait_for()
+
+
+def test_claude_can_decide_the_topic_from_uploads_and_a_topic_page_splits_its_sections(server, home, tmp_path):
+    notes = tmp_path / "decide-notes.txt"
+    notes.write_text("Photosynthesis turns light energy into chemical energy stored in glucose inside the chloroplast.")
+    home.locator("#new-set").click()
+    home.locator("#new-dialog").wait_for()
+    home.select_option("#new-topic-pick", "__decide__")
+    assert not home.locator("#new-area-box").is_visible()
+    home.check("input[name='new-type'][value='multiple_choice']")
+    home.check("#new-upload-on")
+    home.set_input_files("#new-files", str(notes))
+    before = len(server.prompts)
+    home.locator("#new-submit").click()
+    for _ in range(50):
+        mine = [p for p in server.prompts[before:] if "decide-notes.txt" in p["text"]]
+        if mine:
+            break
+        time.sleep(0.1)
+    sent = mine[0]["text"]
+    assert "make-quiz" in sent and "decide it for me" in sent and "library_set_topic" in sent, sent
+    waiting = server.tool("library_search", query="Photosynthesis chloroplast")["hits"][0]
+    assert waiting["class"] == "Unsorted"
+    moved = server.tool("library_set_topic", files=[waiting["file"]], topic="Biology", area="Science")
+    assert moved["ok"] and server.tool("library_search", query="Photosynthesis chloroplast")["hits"][0]["class"] == "Biology"
+    server.post("/api/action", {"action": "dismiss_request", "id": mine[0]["id"]})
+    home.locator("#new-cancel").click() if home.locator("#new-dialog").is_visible() else None
+
+    item = {"kind": "multiple_choice", "prompt": "Q?", "objective": "O", "options": ["A", "B"], "correct": 0,
+            "nudge": "N", "method_hint": "M", "own_words": True}
+    combined = server.tool("create_set", title="Combined", textbook={}, topic="MAE 692", problems=[
+        {"statement": "\\text{Q}", "method": "course_items", "section": "2.5, 2.10 and 4.3", "topic": "T", "items": [item]}])
+    alone = server.tool("create_set", title="Alone", textbook={}, topic="MAE 692", problems=[
+        {"statement": "\\text{Q}", "method": "course_items", "section": "2.10", "topic": "T", "items": [item]}])
+    home.goto(f"{server.url}&topic=MAE 692")
+    home.locator(f".set-row[data-set='{alone['set']}']").wait_for()
+    assert home.locator("#home-section option").all_inner_texts() == ["All sections", "2.5", "2.10", "4.3"]
+    home.select_option("#home-section", "4.3")
+    assert home.locator(f".set-row[data-set='{alone['set']}']").count() == 0
+    assert home.locator(f".set-row[data-set='{combined['set']}']").count() == 1
+    home.select_option("#home-section", "2.10")
+    assert home.locator(".set-row[data-set]").count() == 2

@@ -168,6 +168,8 @@ class App:
             return system.checkup()
         if name == "library_overview":
             return engine.library.overview(args.get("class_name") or "")
+        if name == "library_set_topic":
+            return engine.library_set_topic(args.get("files") or [], args.get("topic", ""), args.get("area", ""))
         if name == "library_search":
             return engine.library.search(args.get("query", ""), args.get("class_name") or "", args.get("file") or "")
         if name == "library_read":

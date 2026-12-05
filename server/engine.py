@@ -57,6 +57,16 @@ def seal(problem: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
+def split_sections(text) -> list[str]:
+    """"2.5, 2.10 and 4.3" is three sections. A range like 5.1-5.3 stays one."""
+    parts = re.split(r"\s*(?:[,;&]|\band\b)\s*", str(text or ""))
+    return [part.strip().lstrip("§").strip() for part in parts if part.strip().lstrip("§").strip()]
+
+
+# Files uploaded before Claude has chosen their topic wait here, and Claude moves them.
+UNSORTED_TOPIC = "Unsorted"
+
+
 def book_key(name: str, edition: str, section: str) -> str:
     plain = re.sub(r"[^a-z0-9]+", " ", f"{name} {edition}".lower()).strip()
     return f"{plain} | {str(section).strip().lstrip('§').strip()}"
@@ -220,7 +230,7 @@ class Engine:
         form brings its files along, so leaving `references` out can't skip this."""
         wanted = list(request.get("references") or [])
         form = next((r["form"] for r in self._load_requests() if r["id"] == request.get("request_id")), {})
-        if form.get("kind") == "quiz":
+        if form.get("kind") in ("quiz", "worksheet"):
             wanted += [{"file": page} for page in form.get("pages") or []]
             wanted += [{"library": file["id"]} for file in form.get("files") or []]
             if form.get("library_class"):
@@ -533,7 +543,7 @@ class Engine:
                 "area": worksheet.get("area", ""), "course": (worksheet.get("course") or {}).get("id", ""),
                 "quiz": all(p["method"] == "course_items" for p in problems) and not worksheet.get("course"),
                 "difficulty": worksheet.get("difficulty") or "textbook",
-                "sections": list(dict.fromkeys(str(p["section"]) for p in problems if p.get("section"))),
+                "sections": list(dict.fromkeys(s for p in problems for s in split_sections(p.get("section")))),
                 "problems": len(problems) - skipped, "skipped": skipped, "done": sum(tab["complete"] for tab in tabs),
                 "created_at": worksheet.get("created_at") or path.stat().st_mtime,
                 "last_opened": saved.stat().st_mtime if saved.exists() else None,
@@ -575,6 +585,23 @@ class Engine:
             raise UserError("Choose what you're learning it for from the list.")
         return {**clean, "kind": "course"}
 
+    def library_set_topic(self, file_ids: list[str], topic: str, area: str = "") -> dict:
+        """Files the student uploaded with "let Claude decide" go under the topic Claude chose."""
+        topic, area = str(topic or "").strip(), str(area or "").strip()
+        if not topic or topic_key(topic) == topic_key(UNSORTED_TOPIC):
+            raise UserError("Give the topic to file them under.")
+        moved = []
+        for file_id in file_ids or []:
+            try:
+                entry = self.library.get(str(file_id))
+            except LibraryError as reason:
+                raise UserError(str(reason))
+            self.library.update(entry["id"], {"class_name": topic, "class_number": "", "subject": area or entry["subject"],
+                                              "doc_type": entry["doc_type"]})
+            moved.append(entry["id"])
+        self.topics.note(topic, area)
+        return {"ok": True, "topic": topic, "files": moved}
+
     def _uploaded(self, file_ids) -> list[dict]:
         """Files the student uploaded with the form. They're in the library already."""
         if not isinstance(file_ids, list):
@@ -599,6 +626,9 @@ class Engine:
             raise UserError("Choose a worksheet, a quiz, a study guide or an equation sheet.")
         files = self._uploaded(form.get("files"))
         types = self._types(kind, form)
+        decide = bool(form.get("topic_decide"))
+        if decide:
+            clean["subject"] = ""
         if kind == "quiz" and not (clean["topics"] or clean["pages"] or clean["library_class"] or files):
             raise UserError("Give the topics, upload your reference files or choose a library class for the quiz.")
         if kind not in ("worksheet", "quiz") and not (clean["topics"] or files):
@@ -624,7 +654,7 @@ class Engine:
                 raise UserError(f"{Path(page).name} can't be quoted from here. Use a PDF or photo, or add it to your library first.")
         return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages, "files": files,
                 "examples": bool(form.get("examples")), "figures": bool(form.get("figures")),
-                **({"types": types} if types else {})}
+                **({"types": types} if types else {}), **({"topic_decide": True} if decide else {})}
 
     @staticmethod
     def _types(kind: str, form: dict) -> list[str]:
