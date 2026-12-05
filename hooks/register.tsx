@@ -527,9 +527,16 @@ async function buildRuntime($: EngineInterface, environment: string): Promise<vo
   const python = await findPython($)
   const venv = await $.process.run([...python, '-m', 'venv', environment], { timeoutMs: 120_000 })
   if (venv.exitCode !== 0) throw new Error(`Python couldn't make a virtual environment: ${venv.stderr.slice(-400)}`)
+  const packages = await installPackages($, environment)
+  if (packages.exitCode !== 0) throw new Error(`pip install failed: ${packages.stderr.slice(-400)}`)
+}
+
+// Installs PYTHON_PACKAGES into the virtual environment and records the list it installed.
+async function installPackages($: EngineInterface, environment: string) {
   const pip = (await exists($, `${environment}/Scripts/python.exe`)) ? `${environment}/Scripts/python.exe` : `${environment}/bin/python`
   const packages = await $.process.run([pip, '-m', 'pip', 'install', ...PYTHON_PACKAGES], { timeoutMs: 600_000 })
-  if (packages.exitCode !== 0) throw new Error(`pip install failed: ${packages.stderr.slice(-400)}`)
+  if (packages.exitCode === 0) await $.fs.write(`${environment}.packages`, PYTHON_PACKAGES.join(' '))
+  return packages
 }
 
 // A Nix runtime is a link into the store; a virtual environment is a folder with pyvenv.cfg.
@@ -543,7 +550,8 @@ async function pythonPath($: EngineInterface): Promise<string> {
   const folder = (await exists($, legacy)) ? legacy : `${home}/${DATA_FOLDERS[1]}`
   const environment = `${folder}/python-env`
   const candidates = [`${environment}/bin/python3`, `${environment}/Scripts/python.exe`]
-  // A Nix runtime from before a change to it is rebuilt once. A virtual environment is kept.
+  // A Nix runtime from before a change to it is rebuilt once. A virtual environment is kept,
+  // but gets the packages added since it was made (certifi, on a Mac set up before it was).
   const stale = (await exists($, `${environment}.version`)
     ? (await $.fs.read(`${environment}.version`).catch(() => '')).trim() !== NIX_RUNTIME_VERSION
     : await isNixRuntime($, environment))
@@ -551,6 +559,13 @@ async function pythonPath($: EngineInterface): Promise<string> {
     $.ui.status('math-worksheet: updating its Python runtime')
     const built = await $.process.run(['nix', 'build', `path:${$.plugin.root}#default`, '-o', environment], { timeoutMs: 600_000 })
     if (built.exitCode === 0) await $.fs.write(`${environment}.version`, NIX_RUNTIME_VERSION)
+    $.ui.status(undefined)
+  }
+  const installed = (await $.fs.read(`${environment}.packages`).catch(() => '')).trim()
+  if ((await exists($, `${environment}/pyvenv.cfg`)) && installed !== PYTHON_PACKAGES.join(' ')) {
+    // Offline, it carries on with the packages it has; the next start tries again.
+    $.ui.status('math-worksheet: updating its Python packages')
+    await installPackages($, environment)
     $.ui.status(undefined)
   }
   for (const python of candidates) if (await exists($, python)) return python

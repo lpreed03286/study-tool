@@ -39,6 +39,9 @@ test('a request from the page becomes a prompt, and a refused one is reported ba
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('env.get', () => ({ value: '/home/student' }))
   on('fs.stat', () => ({ value: { isFile: true } }) as never)
+  // Every file exists, so the runtime looks out of date; its rebuild just succeeds.
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
+  on('fs.write', () => ({ value: undefined }) as never)
   on('ui.status', () => ({ value: undefined }) as never)
   on('clock.after', () => new Promise(() => {}) as never)
   on('prompt.submit', (_, e) => {
@@ -72,7 +75,9 @@ test('a request from the page becomes a prompt, and a refused one is reported ba
 })
 
 // newEnough: the Pythons that pass the 3.10 check; any other answers it like an older one.
-function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>, newEnough = ['python3']) {
+// texts: the contents of files read and written, by path.
+function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>, newEnough = ['python3'],
+               texts = new Map<string, string>()) {
   on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
   on('tool.register', (_: unknown, e: { name: string }) => ({ value: { tool: `mcp__math-worksheet__${e.name}` } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
@@ -82,6 +87,14 @@ function setUp(on: any, nixWorks: boolean, ran: string[][], files: Set<string>, 
   on('fs.stat', (_: unknown, e: { path: string }) => {
     if (files.has(e.path)) return { value: { isFile: true } }
     return { deny: 'missing' }
+  })
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    if (texts.has(e.path)) return { value: texts.get(e.path) }
+    return { deny: 'missing' }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    texts.set(e.path, e.text)
+    return { value: undefined }
   })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     ran.push([...e.argv])
@@ -114,6 +127,34 @@ test('someone without Nix gets a virtual environment with the packages, in a neu
   expect(ran.some(c => c.join(' ') === `python3 -m venv ${env}`)).toBe(true)
   expect(ran.some(c => c[0] === `${env}/bin/python` && c.includes('sympy==1.14.0'))).toBe(true)
   expect(ran.some(c => c[0] === `${env}/bin/python3` && c.some(a => a.endsWith('server/server.py')))).toBe(true)
+})
+
+test('a virtual environment made before a package was added gets it once, then is left alone', async ($, on) => {
+  const ran: string[][] = []
+  const env = '/home/student/.local/share/math-worksheet/python-env'
+  const texts = new Map<string, string>()
+  setUp(on, false, ran, new Set([`${env}/pyvenv.cfg`, `${env}/bin/python3`]), ['python3'], texts)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const opened = await $.command.run({ command: 'worksheet', args: '' } as never)
+  await new Promise(done => setTimeout(done, 20))
+
+  expect(JSON.stringify(opened)).toContain('Opened the worksheet')
+  expect(ran.some(c => c[0] === `${env}/bin/python` && c.includes('pip') && c.includes('certifi'))).toBe(true)
+  expect(ran.some(c => c.includes('venv'))).toBe(false)
+  expect(texts.get(`${env}.packages`)).toContain('certifi')
+})
+
+test('a virtual environment with every package is not reinstalled', async ($, on) => {
+  const ran: string[][] = []
+  const env = '/home/student/.local/share/math-worksheet/python-env'
+  const texts = new Map([[`${env}.packages`, 'sympy==1.14.0 mpmath>=1.3,<2 certifi']])
+  setUp(on, false, ran, new Set([`${env}/pyvenv.cfg`, `${env}/bin/python3`]), ['python3'], texts)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const opened = await $.command.run({ command: 'worksheet', args: '' } as never)
+  await new Promise(done => setTimeout(done, 20))
+
+  expect(JSON.stringify(opened)).toContain('Opened the worksheet')
+  expect(ran.some(c => c.includes('pip'))).toBe(false)
 })
 
 test("a Mac whose own python3 is too old uses Homebrew's, even off the PATH", async ($, on) => {
