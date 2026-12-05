@@ -435,13 +435,18 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'library_set_topic',
     description:
-      'Files library files under a topic, and optionally an area. Use it for files the student uploaded with "let Claude decide", once you have chosen the topic, so they leave Unsorted.',
+      'Files library files under a topic, and optionally an area and a type. Use it for files the student uploaded with "let Claude decide", once you have read them and chosen, so they leave Unsorted.',
     inputSchema: {
       type: 'object',
       properties: {
         files: { type: 'array', items: { type: 'string' }, description: 'Library file ids' },
         topic: { type: 'string' },
         area: { type: 'string' },
+        doc_type: {
+          type: 'string',
+          enum: ['Notes', 'Book or textbook', 'Article or paper', 'Lecture slides', 'Website or blog', 'Video or podcast notes',
+            'Manual or documentation', 'Practice questions', 'Homework', 'Exam or quiz', 'Lab', 'Project', 'Reference', 'Syllabus', 'Other'],
+        },
       },
       required: ['files', 'topic'],
     },

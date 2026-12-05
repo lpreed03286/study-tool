@@ -343,7 +343,10 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 #new-form .form-pair { margin-bottom: 10px; }
 #library-form .form-pair { margin-bottom: 10px; }
 #library-form label { font-size: 14px; color: var(--muted); }
-#library-form :is(input:not([type="file"]), select) { display: block; width: 100%; margin-top: 4px; font-size: 16px; color: var(--ink); }
+#library-form :is(input:not([type="file"]):not([type="checkbox"]), select) { display: block; width: 100%; margin-top: 4px; font-size: 16px; color: var(--ink); }
+#library-form > label, #library-details > label { display: block; margin: 0 0 10px; }
+#library-form label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); cursor: pointer; }
+#library-form input[type="checkbox"] { width: auto; margin: 0; flex: none; }
 #library-form menu { margin-top: 12px; }
 .drop-zone { display: block; border: 2px dashed var(--line); border-radius: 8px; padding: 18px; margin: 0 0 12px !important; text-align: center; cursor: pointer; }
 .drop-zone.dragging, .drop-zone:hover { border-color: var(--accent); }

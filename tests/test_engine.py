@@ -785,3 +785,16 @@ def test_a_short_library_file_reads_whole_without_naming_pages(world, tmp_path):
     assert [page["page"] for page in read["pages"]] == [1] and "Thirteenth" in read["pages"][0]["text"]
     with pytest.raises(LibraryError, match="None of those"):
         engine.library.read(notes["id"], [9])
+
+
+def test_an_index_request_can_ask_claude_to_file_the_files(world, tmp_path):
+    engine, claude = world
+    notes = add_notes(engine, tmp_path, class_name="Unsorted")
+    engine.request_index([notes["id"]], sort=True)
+    sent = claude.asks[-1]["text"]
+    assert "waiting under Unsorted" in sent and "library_set_topic" in sent and "Book or textbook" in sent
+    engine.library_set_topic([notes["id"]], "HIST 201", "History", "Lecture slides")
+    entry = engine.library.get(notes["id"])
+    assert (entry["class_name"], entry["subject"], entry["doc_type"]) == ("HIST 201", "History", "Lecture slides")
+    engine.request_index([notes["id"]])
+    assert "Unsorted" not in claude.asks[-1]["text"], "a plain index request doesn't ask for sorting"

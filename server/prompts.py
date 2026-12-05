@@ -110,9 +110,20 @@ def _new_quiz(form: dict, request_id: str) -> str:
     return "\n".join(lines)
 
 
+DOC_TYPES = ("Notes", "Book or textbook", "Article or paper", "Lecture slides", "Website or blog", "Video or podcast notes",
+             "Manual or documentation", "Practice questions", "Homework", "Exam or quiz", "Lab", "Project", "Reference", "Syllabus",
+             "Other")
+
+
 def _new_index(form: dict, request_id: str) -> str:
-    return (f"Index the files I just added to my class library, with the make-index skill. File ids: {', '.join(form['files'])}. "
+    text = (f"Index the files I just added to my library, with the make-index skill. File ids: {', '.join(form['files'])}. "
             "My page shows their status by itself, so don't call open_worksheet.")
+    if form.get("sort"):
+        text += (" I didn't say what they are, so they're waiting under Unsorted. Once you've read each one, file it with "
+                 "library_set_topic: a topic (reuse one of mine from library_overview, spelled the same, when it fits), an area, "
+                 f"and a doc_type from this list: {', '.join(DOC_TYPES)}. Files that belong together go under one topic. "
+                 "Then tell me in a line where each one went.")
+    return text
 
 
 def new_course(form: dict, request_id: str) -> str:

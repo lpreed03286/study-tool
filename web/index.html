@@ -257,10 +257,11 @@
         <input id="library-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md,.zip">
         <span id="library-drop-text">Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).</span>
       </label>
-      <div class="form-pair book-pair">
-        <label>Topic <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations, Spanish, Home wiring"></label>
-        <label>Course code (optional) <input id="library-class-number" type="text" list="library-class-numbers" placeholder="MATH 201"></label>
-      </div>
+      <label class="check" id="library-decide-box"><input type="checkbox" id="library-decide"> Let Claude read them and choose the topic, area and type</label>
+      <div id="library-details">
+      <label>Topic <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations, Spanish, Home wiring"></label>
+      <label class="check"><input type="checkbox" id="library-code-on"> It has a course code</label>
+      <label id="library-code-box" hidden>Course code <input id="library-class-number" type="text" list="library-class-numbers" placeholder="MATH 201"></label>
       <datalist id="library-class-names"></datalist>
       <datalist id="library-class-numbers"></datalist>
       <div class="form-pair">
@@ -284,6 +285,7 @@
             <option>Other</option>
           </select>
         </label>
+      </div>
       </div>
       <datalist id="library-subjects"></datalist>
       <ul id="library-progress" hidden></ul>

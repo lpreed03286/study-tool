@@ -169,7 +169,7 @@ class App:
         if name == "library_overview":
             return engine.library.overview(args.get("class_name") or "")
         if name == "library_set_topic":
-            return engine.library_set_topic(args.get("files") or [], args.get("topic", ""), args.get("area", ""))
+            return engine.library_set_topic(args.get("files") or [], args.get("topic", ""), args.get("area", ""), args.get("doc_type", ""))
         if name == "library_search":
             return engine.library.search(args.get("query", ""), args.get("class_name") or "", args.get("file") or "")
         if name == "library_read":
@@ -206,7 +206,7 @@ class App:
         problem = body.get("problem", "")
         step = body.get("step", "")
         if action == "library_index":
-            return engine.request_index(body.get("files") or [])
+            return engine.request_index(body.get("files") or [], bool(body.get("sort")))
         if action == "library_update":
             engine.library.update(body.get("id", ""), body.get("details") or {})
             return engine.library_view()

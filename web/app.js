@@ -1281,7 +1281,7 @@ function renderHome(library) {
 // --- The dashboard: search, filters and one sorted list of everything ---
 
 const LIST_PAGE = 20;
-const DASH_FILTERS = [["area", "Area", "All areas"], ["topic", "Topic", "All topics"], ["kind", "Kind", "Everything"],
+const DASH_FILTERS = [["area", "Area", "All areas"], ["topic", "Topic", "All topics"], ["kind", "Type", "Everything"],
   ["section", "Section", "All sections"]];
 const KIND_OPTIONS = [["worksheet", "Worksheets"], ["quiz", "Quizzes"], ["study_guide", "Study guides"],
   ["equation_sheet", "Equation sheets"], ["course", "Courses"]];
@@ -2318,13 +2318,16 @@ function openLibraryDialog(file = null) {
   $("library-submit").disabled = false;
   showChosenFiles();
   fillLibrarySuggestions();
-  const from = file || [...shelf.files].sort(LIBRARY_SORTS.recent)[0];
-  if (from) {
-    $("library-class-name").value = from.class_name;
-    $("library-class-number").value = from.class_number;
-    $("library-subject").value = from.subject;
-    if (from.doc_type) $("library-doc-type").value = from.doc_type;
+  // Adding starts empty; editing shows what the file has.
+  $("library-decide-box").hidden = Boolean(file);
+  if (file) {
+    $("library-class-name").value = file.class_name;
+    $("library-code-on").checked = Boolean(file.class_number);
+    $("library-class-number").value = file.class_number;
+    $("library-subject").value = file.subject;
+    if (file.doc_type) $("library-doc-type").value = file.doc_type;
   }
+  showLibraryDetails();
   $("library-dialog").showModal();
 }
 
@@ -2332,14 +2335,25 @@ function showChosenFiles() {
   const count = shelf.chosen.length;
   $("library-drop-text").textContent = count
     ? `${count} file${count === 1 ? "" : "s"} chosen: ${shelf.chosen.map((file) => file.name).join(", ")}`
-    : "Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine.";
+    : "Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).";
 }
 
+// Files Claude sorts wait under Unsorted, as Other, until it reads them and files them.
+const UNSORTED_DETAILS = { class_name: "Unsorted", class_number: "", subject: "", doc_type: "Other" };
+const libraryDecided = () => !shelf.editing && $("library-decide").checked;
+
 function libraryDetails() {
+  if (libraryDecided()) return { ...UNSORTED_DETAILS };
   return {
-    class_name: $("library-class-name").value.trim(), class_number: $("library-class-number").value.trim(),
+    class_name: $("library-class-name").value.trim(),
+    class_number: $("library-code-on").checked ? $("library-class-number").value.trim() : "",
     subject: $("library-subject").value.trim(), doc_type: $("library-doc-type").value,
   };
+}
+
+function showLibraryDetails() {
+  $("library-details").hidden = libraryDecided();
+  $("library-code-box").hidden = !$("library-code-on").checked;
 }
 
 function libraryError(message) {
@@ -2412,12 +2426,13 @@ async function submitLibraryForm(event) {
     }
   }
   $("library-submit").disabled = false;
-  if (added.length) await libraryAct({ action: "library_index", files: added });
+  if (added.length) await libraryAct({ action: "library_index", files: added, sort: libraryDecided() });
   else await loadLibrary();
   shelf.chosen = [];
   showChosenFiles();
   if (!failures) $("library-dialog").close();
-  if (added.length) toast("Added. Claude will index them now, and they're searchable already.");
+  if (added.length) toast(libraryDecided() ? "Added under Unsorted. Claude will read them and file each one, and they're searchable already."
+    : "Added. Claude will index them now, and they're searchable already.");
   return undefined;
 }
 
@@ -2470,6 +2485,8 @@ async function startLibrary() {
   $("library-add").addEventListener("click", () => openLibraryDialog());
   $("library-cancel").addEventListener("click", () => $("library-dialog").close());
   $("library-form").addEventListener("submit", submitLibraryForm);
+  $("library-decide").addEventListener("change", showLibraryDetails);
+  $("library-code-on").addEventListener("change", showLibraryDetails);
   $("library-files").addEventListener("change", (event) => {
     shelf.chosen = [...event.target.files];
     showChosenFiles();

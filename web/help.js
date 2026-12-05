@@ -25,7 +25,7 @@ const HELP_GROUPS = [
         example: "To find your Kreyszig section 2.10 work, set Topic to MAE 692 and Section to 2.10, or just type 2.10 in the search box.",
         how: [
           "Search looks through titles, topics, areas, kinds, textbooks and sections, and lists library files whose names match, with a link to search inside them.",
-          "Filter by Area, Topic, Kind and Section. An area is a broad shelf, like Science or Languages, holding topics such as MAE 692 or Spanish, so choosing an area narrows the Topic menu. Section appears once a topic is chosen, and a set that lists several sections shows under each one.",
+          "Filter by Area, Topic, Type and Section. An area is a broad shelf, like Science or Languages, holding topics such as MAE 692 or Spanish, so choosing an area narrows the Topic menu. Section appears once a topic is chosen, and a set that lists several sections shows under each one.",
           "Sort by recently used, newest, name or least finished. The list shows 20 at a time, with [[Show more]] for the rest.",
           "Your search, filters and sort are remembered. [[Clear search and filters]] shows everything again.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
@@ -261,6 +261,8 @@ const HELP_GROUPS = [
         what: "The [[Library]] keeps your material for each topic you're learning, whether that's a class, a project, a language or a hobby, so Claude can use it later without you adding it again. PDF, Word, PowerPoint, images and text files all work, up to 200 MB each.",
         example: "Press [[Add files]], drag in your lecture slides, enter PHYS 301 and Waves, choose Lecture slides as the type, and press [[Add to library]].",
         how: [
+          "Tick Let Claude read them and choose the topic, area and type, and the files wait under Unsorted while Claude reads each one and files it, reusing your topics where they fit.",
+          "A course code like MATH 201 is optional: tick It has a course code to add one.",
           "Keep each topic's name consistent, since that's how files and everything you make are grouped. Suggestions appear as you type. A course code like MATH 201 is optional, and an area like Science or Languages groups topics on your home page.",
           "Your original files aren't changed. The library keeps its own copy, stored in a hidden folder in your home folder, so back it up with [[Export]] if it matters.",
           "PowerPoint speaker notes aren't included.",
@@ -313,7 +315,7 @@ const HELP_GROUPS = [
     sections: [
       {
         id: "courses", title: "Courses (experimental)",
-        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. They're listed on the dashboard with everything else; set Kind to Courses to see just them. Courses are experimental, so expect rough edges.",
+        what: "A course teaches a topic you're new to, one section at a time. Each section has a lesson and a check, and it opens once you've mastered the sections it builds on. They're listed on the dashboard with everything else; set Type to Courses to see just them. Courses are experimental, so expect rough edges.",
         example: "Press [[New]], choose Course (experimental), and write Orbital mechanics. Set what it's for to A project, add A CubeSat project at school, and for the end write: plan a satellite's orbit and work out its period. Claude researches it, then agrees a teaching style, the kinds of checks, how much counts as mastered, and a syllabus with you in the terminal.",
         how: [
           "What it's for and the end goal shape the course: an exam course sticks to the exam's scope, and a project course skips theory the project doesn't need. The syllabus is planned backward from your end goal.",

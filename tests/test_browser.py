@@ -1475,11 +1475,12 @@ def test_upload_saves_files_filters_them_and_asks_claude_to_index_once(server, l
     tab.locator("#library-files").set_input_files([str(first), str(second)])
     assert "2 files chosen" in tab.locator("#library-drop").inner_text()
     tab.screenshot(path=SHOTS / f"37-add-files-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
-    tab.fill("#library-class-name", "")
-    tab.fill("#library-class-number", "")
+    assert tab.locator("#library-class-name").input_value() == "", "adding starts empty"
+    assert not tab.locator("#library-class-number").is_visible(), "a course code waits behind its checkbox"
     tab.locator("#library-submit").click()
     assert "Give the topic a name" in tab.locator("#library-error").inner_text()
     tab.fill("#library-class-name", "Vibrations")
+    tab.check("#library-code-on")
     tab.fill("#library-class-number", "PHYS 202")
     tab.fill("#library-subject", "Physics")
     tab.select_option("#library-doc-type", "Notes")
@@ -2014,3 +2015,33 @@ def test_claude_can_decide_the_topic_from_uploads_and_the_section_menu_splits_se
     assert home.locator(f".set-row[data-set='{combined['set']}']").count() == 1
     home.select_option("[data-dash='section']", "2.10")
     assert home.locator(".set-row[data-set]").count() == 2
+
+
+def test_add_files_can_let_claude_read_and_file_them(server, library_page, tmp_path):
+    tab = library_page
+    notes = tmp_path / f"sort-me-{time.time_ns()}.txt"
+    notes.write_text("Laplace transforms turn linear ODEs with constant coefficients into algebra problems in s.")
+    tab.locator("#library-add").click()
+    tab.locator("#library-files").set_input_files(str(notes))
+    tab.check("#library-decide")
+    assert not tab.locator("#library-details").is_visible(), "Claude chooses, so there's nothing to fill in"
+    before = len(server.prompts)
+    tab.locator("#library-submit").click()
+    row = tab.locator(".library-row", has_text=notes.name)
+    row.wait_for()
+    assert "Unsorted" in row.inner_text()
+    for _ in range(50):
+        mine = [p for p in server.prompts[before:] if "make-index" in p["text"]]
+        if mine:
+            break
+        time.sleep(0.1)
+    assert "waiting under Unsorted" in mine[0]["text"] and "library_set_topic" in mine[0]["text"] and "Lecture slides" in mine[0]["text"]
+    moved = server.tool("library_set_topic", files=[row.get_attribute("data-library-file")], topic="MAE 692", area="Math", doc_type="Notes")
+    assert moved["ok"]
+    tab.reload()
+    row = tab.locator(".library-row", has_text=notes.name)
+    row.wait_for()
+    assert "MAE 692" in row.inner_text() and "Notes" in row.inner_text() and "Unsorted" not in row.inner_text()
+    row.locator("[data-action='library-edit']").click()
+    assert not tab.locator("#library-decide-box").is_visible(), "editing is about one file's own details"
+    tab.locator("#library-cancel").click()

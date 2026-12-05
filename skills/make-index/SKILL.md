@@ -20,6 +20,16 @@ Each file's text is already saved and searchable, so the index only has to tell 
    - `descriptions`: see below.
    - `request_id`, if the request names one.
 
+## Sorting files the student didn't describe
+
+If the request says the files are waiting under Unsorted, also decide what each one is, from what you read while indexing. Call `library_overview` with no class for the student's topics. Then call `library_set_topic` with:
+
+- `topic`: one of their topics, spelled exactly the same, when the file fits it. Otherwise a short new name, like a course ("MAE 692") or a subject ("Orbital mechanics").
+- `area`: a broad shelf such as Math, Science, Engineering, Languages or Work, matching the area their topic already has.
+- `doc_type`: the closest entry from the tool's list.
+
+Files that belong together go in one call. Tell the student in a line where each file went, so they can move one if it's wrong.
+
 ## Pages that are pictures
 
 `pictures_to_read` lists pages whose words couldn't be extracted, like scans, handwriting or image-only slides. Each has to be read once, and then never again:

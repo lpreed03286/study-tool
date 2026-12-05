@@ -354,8 +354,9 @@ class Engine:
                           "index_stopped": stopped[entry["id"]]["reason"] if entry["id"] in stopped else ""})
         return {"files": files}
 
-    def request_index(self, file_ids: list[str]) -> dict:
-        """Asks Claude to index these once. Retrying replaces any stopped request for them."""
+    def request_index(self, file_ids: list[str], sort: bool = False) -> dict:
+        """Asks Claude to index these once, and with sort to file each one under a topic, area
+        and type it chooses. Retrying replaces any stopped request for them."""
         ids = [self.library.get(file_id)["id"] for file_id in file_ids]
         if not ids:
             return self.library_view()
@@ -368,7 +369,7 @@ class Engine:
                         continue
                 kept.append(request)
             request = {"id": uuid.uuid4().hex[:12], "created_at": time.time(), "state": "waiting",
-                       "form": {"kind": "index", "files": ids}}
+                       "form": {"kind": "index", "files": ids, **({"sort": True} if sort else {})}}
             write_json(self._requests_path, [*kept, request])
         self._send_request(request)
         return self.library_view()
@@ -585,7 +586,7 @@ class Engine:
             raise UserError("Choose what you're learning it for from the list.")
         return {**clean, "kind": "course"}
 
-    def library_set_topic(self, file_ids: list[str], topic: str, area: str = "") -> dict:
+    def library_set_topic(self, file_ids: list[str], topic: str, area: str = "", doc_type: str = "") -> dict:
         """Files the student uploaded with "let Claude decide" go under the topic Claude chose."""
         topic, area = str(topic or "").strip(), str(area or "").strip()
         if not topic or topic_key(topic) == topic_key(UNSORTED_TOPIC):
@@ -597,7 +598,7 @@ class Engine:
             except LibraryError as reason:
                 raise UserError(str(reason))
             self.library.update(entry["id"], {"class_name": topic, "class_number": "", "subject": area or entry["subject"],
-                                              "doc_type": entry["doc_type"]})
+                                              "doc_type": str(doc_type or "").strip() or entry["doc_type"]})
             moved.append(entry["id"])
         self.topics.note(topic, area)
         return {"ok": True, "topic": topic, "files": moved}
