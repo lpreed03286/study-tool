@@ -729,7 +729,7 @@ def test_reference_files_uploaded_with_the_form_go_in_the_library_and_the_quiz_k
     assert not home.locator("input[name='new-type']:checked").count(), "no kind is chosen for you"
     home.check("#new-upload-on")
     home.set_input_files("#new-files", str(notes))
-    assert "reconstruction-notes.txt" in home.locator("#new-drop-text").inner_text()
+    assert "reconstruction-notes.txt" in home.locator("#new-chosen").inner_text()
     home.locator("#new-submit").click()
     home.wait_for_function("document.getElementById('new-error').textContent.includes('kind of question')")
     home.check("input[name='new-type'][value='multiple_choice']")
@@ -1500,6 +1500,30 @@ def test_the_tabs_switch_between_pages_from_anywhere(server, home):
     home.set_viewport_size({"width": 1000, "height": 900})
 
 
+def test_choosing_files_adds_to_the_list_and_each_can_be_removed(server, library_page, tmp_path):
+    tab = library_page
+    first, second = tmp_path / f"first-{time.time_ns()}.txt", tmp_path / f"second-{time.time_ns()}.txt"
+    first.write_text("The first file of notes, chosen on its own before the second one.")
+    second.write_text("The second file of notes, chosen later, which must not replace the first.")
+    tab.locator("#library-add").click()
+    tab.locator("#library-files").set_input_files(str(first))
+    tab.locator("#library-files").set_input_files(str(second))
+    chosen = tab.locator("#library-chosen li")
+    assert chosen.all_inner_texts() == [f"{first.name}\nRemove", f"{second.name}\nRemove"], "the second pick adds"
+    tab.locator("#library-files").set_input_files(str(first))
+    assert chosen.count() == 2, "the same file twice is kept once"
+    assert "add more" in tab.locator("#library-drop").inner_text()
+
+    chosen.filter(has_text=first.name).locator(".chosen-remove").click()
+    assert chosen.count() == 1 and first.name not in tab.locator("#library-chosen").inner_text()
+    assert not tab.locator("#library-dialog").evaluate("d => d.querySelector('#library-files').value"), "Remove didn't open the chooser"
+    tab.fill("#library-class-name", f"Picker {time.time_ns()}")
+    tab.locator("#library-submit").click()
+    tab.locator(".library-row", has_text=second.name).wait_for()
+    assert tab.locator(".library-row", has_text=first.name).count() == 0, "a removed file isn't uploaded"
+    assert tab.errors == []
+
+
 def test_upload_saves_files_filters_them_and_asks_claude_to_index_once(server, library_page, tmp_path):
     tab = library_page
     before = len(server.prompts)
@@ -1508,7 +1532,7 @@ def test_upload_saves_files_filters_them_and_asks_claude_to_index_once(server, l
     second.write_text("nope")
     tab.locator("#library-add").click()
     tab.locator("#library-files").set_input_files([str(first), str(second)])
-    assert "2 files chosen" in tab.locator("#library-drop").inner_text()
+    assert tab.locator("#library-chosen li").count() == 2
     tab.screenshot(path=SHOTS / f"37-add-files-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
     assert tab.locator("#library-class-name").input_value() == "", "adding starts empty"
     assert not tab.locator("#library-class-number").is_visible(), "a course code waits behind its checkbox"

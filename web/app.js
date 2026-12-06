@@ -1530,10 +1530,8 @@ const newUpload = { chosen: [], classes: {} };
 const NEW_DROP_TEXT = "Reference files (optional): drop them here, or click to choose. They're added to your library too.";
 
 function showNewFiles() {
-  const count = newUpload.chosen.length;
-  $("new-drop-text").textContent = count
-    ? `${count} file${count === 1 ? "" : "s"} chosen: ${newUpload.chosen.map((file) => file.name).join(", ")}`
-    : NEW_DROP_TEXT;
+  $("new-drop-text").textContent = newUpload.chosen.length ? MORE_FILES_TEXT : NEW_DROP_TEXT;
+  drawChosenFiles("new-chosen", newUpload.chosen, showNewFiles);
 }
 
 // Saves the chosen files to the library under the chosen library topic, or the form's topic, and returns their ids.
@@ -1787,24 +1785,7 @@ function setupHome() {
   for (const toggle of document.querySelectorAll("#new-form [data-reveals]")) {
     toggle.addEventListener("change", () => { syncReveals(); if (toggle.id === "new-book-on") fillSections(); });
   }
-  $("new-files").addEventListener("change", (event) => {
-    newUpload.chosen = [...event.target.files];
-    showNewFiles();
-  });
-  const newDrop = $("new-drop");
-  for (const name of ["dragenter", "dragover"]) {
-    newDrop.addEventListener(name, (event) => {
-      event.preventDefault();
-      newDrop.classList.add("dragging");
-    });
-  }
-  newDrop.addEventListener("dragleave", () => newDrop.classList.remove("dragging"));
-  newDrop.addEventListener("drop", (event) => {
-    event.preventDefault();
-    newDrop.classList.remove("dragging");
-    newUpload.chosen = [...event.dataTransfer.files];
-    showNewFiles();
-  });
+  setupFilePicker("new-drop", "new-files", () => newUpload.chosen, showNewFiles);
   $("new-set").addEventListener("click", () => openNewForm());
   $("new-cancel").addEventListener("click", () => $("new-dialog").close());
   $("new-form").addEventListener("submit", submitNewForm);
@@ -2397,10 +2378,9 @@ function openLibraryDialog(file = null) {
 }
 
 function showChosenFiles() {
-  const count = shelf.chosen.length;
-  $("library-drop-text").textContent = count
-    ? `${count} file${count === 1 ? "" : "s"} chosen: ${shelf.chosen.map((file) => file.name).join(", ")}`
+  $("library-drop-text").textContent = shelf.chosen.length ? MORE_FILES_TEXT
     : "Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).";
+  drawChosenFiles("library-chosen", shelf.chosen, showChosenFiles);
 }
 
 // Files Claude sorts wait under Unsorted, as Other, until it reads them and files them.
@@ -2425,6 +2405,55 @@ function libraryError(message) {
   $("library-error").textContent = message;
   $("library-error").hidden = false;
 }
+
+// --- Choosing files: each pick or drop adds to the list, and each file can be removed ---
+
+// The same file picked twice (same name, size and date) is kept once.
+function addFiles(list, files) {
+  const key = (file) => `${file.name}|${file.size}|${file.lastModified}`;
+  const seen = new Set(list.map(key));
+  for (const file of files) {
+    if (!seen.has(key(file))) list.push(file);
+    seen.add(key(file));
+  }
+}
+
+// files() returns the list to add to, since each form swaps in a new one when it opens; show() redraws.
+function setupFilePicker(zoneId, inputId, files, show) {
+  const zone = $(zoneId);
+  const input = $(inputId);
+  input.addEventListener("change", () => {
+    addFiles(files(), input.files);
+    // Cleared, so choosing the same file again after removing it still counts as a change.
+    input.value = "";
+    show();
+  });
+  for (const name of ["dragenter", "dragover"]) {
+    zone.addEventListener(name, (event) => {
+      event.preventDefault();
+      zone.classList.add("dragging");
+    });
+  }
+  zone.addEventListener("dragleave", () => zone.classList.remove("dragging"));
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("dragging");
+    addFiles(files(), event.dataTransfer.files);
+    show();
+  });
+}
+
+// The chosen files under a drop zone, each with Remove. Kept outside the zone's label, so Remove doesn't open the chooser.
+function drawChosenFiles(listId, files, show) {
+  const list = $(listId);
+  list.hidden = !files.length;
+  list.replaceChildren(...files.map((file, index) => el("li", {},
+    el("span", { text: file.name }),
+    el("button", { type: "button", class: "chosen-remove", text: "Remove", "aria-label": `Remove ${file.name}`,
+      onclick: () => { files.splice(index, 1); show(); } }))));
+}
+
+const MORE_FILES_TEXT = "Drop more files here, or click to add more.";
 
 async function uploadOne(file, details) {
   const query = new URLSearchParams({ name: file.name, ...details });
@@ -2552,24 +2581,7 @@ async function startLibrary() {
   $("library-form").addEventListener("submit", submitLibraryForm);
   $("library-decide").addEventListener("change", showLibraryDetails);
   $("library-code-on").addEventListener("change", showLibraryDetails);
-  $("library-files").addEventListener("change", (event) => {
-    shelf.chosen = [...event.target.files];
-    showChosenFiles();
-  });
-  const zone = $("library-drop");
-  for (const name of ["dragenter", "dragover"]) {
-    zone.addEventListener(name, (event) => {
-      event.preventDefault();
-      zone.classList.add("dragging");
-    });
-  }
-  zone.addEventListener("dragleave", () => zone.classList.remove("dragging"));
-  zone.addEventListener("drop", (event) => {
-    event.preventDefault();
-    zone.classList.remove("dragging");
-    shelf.chosen = [...event.dataTransfer.files];
-    showChosenFiles();
-  });
+  setupFilePicker("library-drop", "library-files", () => shelf.chosen, showChosenFiles);
   await loadLibrary();
   if (params.get("q")) {
     const search = $("main").querySelector("[data-search]");
@@ -2647,24 +2659,7 @@ function setupReviseForm(doc) {
   $("revise-cancel").addEventListener("click", () => $("revise-dialog").close());
   $("revise-form").addEventListener("submit", submitReviseForm);
   $("revise-library-filter").addEventListener("input", drawReviseLibrary);
-  $("revise-files").addEventListener("change", (event) => {
-    revise.chosen = [...event.target.files];
-    showReviseFiles();
-  });
-  const drop = $("revise-drop");
-  for (const name of ["dragenter", "dragover"]) {
-    drop.addEventListener(name, (event) => {
-      event.preventDefault();
-      drop.classList.add("dragging");
-    });
-  }
-  drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
-  drop.addEventListener("drop", (event) => {
-    event.preventDefault();
-    drop.classList.remove("dragging");
-    revise.chosen = [...event.dataTransfer.files];
-    showReviseFiles();
-  });
+  setupFilePicker("revise-drop", "revise-files", () => revise.chosen, showReviseFiles);
 }
 
 function reviseBanner(revising) {
@@ -2715,10 +2710,8 @@ async function openReviseForm() {
 }
 
 function showReviseFiles() {
-  const count = revise.chosen.length;
-  $("revise-drop-text").textContent = count
-    ? `${count} file${count === 1 ? "" : "s"} chosen: ${revise.chosen.map((file) => file.name).join(", ")}`
-    : REVISE_DROP_TEXT;
+  $("revise-drop-text").textContent = revise.chosen.length ? MORE_FILES_TEXT : REVISE_DROP_TEXT;
+  drawChosenFiles("revise-chosen", revise.chosen, showReviseFiles);
 }
 
 // The library as a checklist, this page's own topic first.

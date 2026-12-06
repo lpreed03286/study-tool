@@ -228,6 +228,7 @@
               <input id="new-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
               <span id="new-drop-text">Drop them here, or click to choose. They're added to your library too.</span>
             </label>
+            <ul id="new-chosen" class="chosen-files" hidden></ul>
             <ul id="new-progress" class="upload-progress" hidden></ul>
           </div>
         </div>
@@ -263,6 +264,7 @@
         <input id="revise-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
         <span id="revise-drop-text">New references (optional): drop them here, or click to choose. They're added to your library too.</span>
       </label>
+      <ul id="revise-chosen" class="chosen-files" hidden></ul>
       <div id="revise-library-box">
         <label>Use files already in your library (optional)
           <input id="revise-library-filter" type="search" placeholder="Filter by name or topic" autocomplete="off">
@@ -285,6 +287,7 @@
         <input id="library-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md,.zip">
         <span id="library-drop-text">Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).</span>
       </label>
+      <ul id="library-chosen" class="chosen-files" hidden></ul>
       <label class="check" id="library-decide-box"><input type="checkbox" id="library-decide"> Let Claude read them and choose the topic, area and type</label>
       <div id="library-details">
       <label>Topic <input id="library-class-name" type="text" list="library-class-names" placeholder="Differential Equations, Spanish, Home wiring"></label>
