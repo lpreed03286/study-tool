@@ -50,6 +50,30 @@ def _new_doc(form: dict, request_id: str) -> str:
     return "\n".join(lines)
 
 
+def _revise_doc(form: dict, request_id: str) -> str:
+    """The Request changes button on a study guide or equation sheet."""
+    name = DOC_NAMES.get(form["doc_kind"], "document")
+    lines = [f"Revise my {name} \"{form['title']}\" (doc id {form['doc']}) with the make-doc skill. I asked for it with the "
+             "Request changes button on its page.",
+             f"First call read_doc with doc \"{form['doc']}\" for its current blocks and book_methods, and start from those. "
+             "Change what I describe and keep everything else as it is, including its sources, unless the change needs otherwise. "
+             "A block marked missing needs that part written again.",
+             f"What I'd like changed:\n<student_request>\n{form['changes']}\n</student_request>"]
+    uploaded = [f for f in form.get("files") or [] if f["id"] in form.get("uploaded", [])]
+    chosen = [f for f in form.get("files") or [] if f["id"] not in form.get("uploaded", [])]
+    if uploaded:
+        lines.append(f"I uploaded these new references, and they're in my library now: {_uploaded({'files': uploaded})}. "
+                     "When you're done, index them with the make-index skill.")
+    if chosen:
+        lines.append(f"Use these files from my library too: {_uploaded({'files': chosen})}.")
+    if form.get("files"):
+        lines.append("Read the pages you need with library_read and cite them by file id.")
+    lines.append(f"Pass request_id \"{request_id}\" and kind \"{form['doc_kind']}\" to create_doc, which replaces the "
+                 "document in place and keeps the old version. Don't call open_worksheet, because my page is open and "
+                 "reloads by itself. If anything is unclear, ask me here in the terminal.")
+    return "\n".join(lines)
+
+
 def _uploaded(form: dict) -> str:
     return ", ".join(f"{f['name']} (file id {f['id']})" for f in form.get("files") or [])
 
@@ -169,6 +193,8 @@ def new_set(form: dict, request_id: str) -> str:
     """The student filled in the page's New form. This becomes their message to Claude."""
     if form.get("kind") == "index":
         return _new_index(form, request_id)
+    if form.get("kind") == "revise_doc":
+        return _revise_doc(form, request_id)
     if form.get("kind") == "course":
         return new_course(form, request_id)
     if form.get("kind") in COURSE_ASKS:

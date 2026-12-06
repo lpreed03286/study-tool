@@ -221,7 +221,7 @@ const TOOLS: ToolDefinition[] = [
         ...TOPIC,
         textbook: BOOK,
         source: { type: 'string', enum: ['pdf', 'memory'] },
-        request_id: { type: 'string', description: "From the worksheet page's New form, when the request names one" },
+        request_id: { type: 'string', description: "From the worksheet page's New form or a document's Request changes button, when the request names one. A revision's request_id makes this replace that document." },
         ...COURSE_LINK,
         book_methods: { type: 'object', description: 'Method id to { notation }, as in create_set' },
         blocks: {
@@ -241,6 +241,12 @@ const TOOLS: ToolDefinition[] = [
       },
       required: ['kind', 'title', 'blocks'],
     },
+  },
+  {
+    name: 'read_doc',
+    description:
+      "Returns a saved study guide or equation sheet with its blocks as create_doc takes them, and its book_methods, for revising it. Blocks marked `missing` were saved before everything was kept and need that part written again. See the make-doc skill.",
+    inputSchema: { type: 'object', properties: { doc: { type: 'string', description: 'The document id' } }, required: ['doc'] },
   },
   {
     name: 'course_overview',

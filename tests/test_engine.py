@@ -569,6 +569,70 @@ def test_a_question_left_unanswered_by_a_restart_says_so(world, tmp_path):
     assert entry["state"] == "failed" and "restarted" in entry["error"]
 
 
+def test_request_changes_sends_claude_the_doc_and_the_revision_replaces_it_in_place(world, tmp_path):
+    engine, claude = world
+    doc = make_guide(engine)
+    engine.ask_doc(doc, 1, "What is beta?")
+    (tmp_path / "notes.txt").write_text("Notes on oblique shocks and the weak shock solution, for the revision.")
+    notes = engine.library.add(tmp_path / "notes.txt", "notes.txt", {"class_name": "MAE 754", "doc_type": "Notes"})
+    claude.asks.clear()
+
+    view = engine.revise_doc_request({"doc": doc, "changes": "  Add the strong shock too.  ", "library_files": [notes["id"]]})
+    assert view["revising"]["state"] == "waiting" and view["id"] == doc
+    [prompt] = [a for a in claude.asks if a.get("event") == "prompt"]
+    request_id = view["revising"]["id"]
+    assert f'read_doc with doc "{doc}"' in prompt["text"] and f'request_id "{request_id}"' in prompt["text"]
+    assert "<student_request>\nAdd the strong shock too.\n</student_request>" in prompt["text"]
+    assert f"Use these files from my library too: notes.txt (file id {notes['id']})" in prompt["text"]
+    assert "make-index" not in prompt["text"], "a chosen library file is already indexed"
+    with pytest.raises(UserError, match="already revising"):
+        engine.revise_doc_request({"doc": doc, "changes": "Again"})
+
+    written = engine.read_doc(doc)
+    assert written["blocks_as_written"] and written["blocks"] == QUESTION_GUIDE
+    revised = [*written["blocks"], {"type": "text", "text": "The strong shock appears at high back pressure.", "own_words": True}]
+    made = engine.create_doc({"kind": "study_guide", "title": "Shocks, revised", "subject": "MAE 754", "blocks": revised,
+                              "source": "memory", "request_id": request_id})
+    assert made["created"] and made["doc"] == doc, "same id, so links and the dashboard row stay"
+    now = engine.load_doc(doc)
+    assert now["title"] == "Shocks, revised" and len(now["blocks"]) == 4 and now["revising"] is None and now["revised_at"]
+    assert "spec" not in now, "the page doesn't download the blocks as written"
+    [old] = list((tmp_path / "doc_versions" / doc).glob("*.json"))
+    assert json.loads(old.read_text())["title"] == "Shocks"
+    assert [q["block"] for q in engine.doc_questions(doc)["questions"]] == [None], "kept, on the whole guide"
+    assert not [r for r in engine._load_requests() if r["form"].get("kind") == "revise_doc"]
+
+
+def test_request_changes_refuses_an_empty_description(world):
+    engine, _ = world
+    doc = make_guide(engine)
+    with pytest.raises(UserError, match="what you'd like changed"):
+        engine.revise_doc_request({"doc": doc, "changes": "   "})
+
+
+def test_read_doc_rebuilds_a_document_saved_before_blocks_were_kept(world, tmp_path):
+    engine, _ = world
+    made = engine.create_doc({"kind": "equation_sheet", "title": "Sheet", "source": "memory", "blocks": [
+        {"type": "heading", "text": "Decay", "own_words": True},
+        {"type": "equation", "latex": "y = e^{-x}", "name": "Decay", "own_words": True},
+        {"type": "plot", "plot_type": "curves", "curves": [{"latex": "e^{-x}", "name": "y"}], "x": "x", "from": 0, "to": 3,
+         "title": "Decay", "alt": "A falling curve", "caption": "It halves about every 0.7"},
+        {"type": "example", "title": "Written", "problem": "Find $y(0)$.", "steps": [{"label": "Plug in", "text": "$y(0) = 1$."}],
+         "own_words": True}]})
+    assert made["created"], made
+    path = tmp_path / "docs" / f"{made['doc']}.json"
+    saved = json.loads(path.read_text())
+    del saved["spec"]
+    path.write_text(json.dumps(saved))
+
+    written = engine.read_doc(made["doc"])
+    assert not written["blocks_as_written"]
+    heading, equation, plot, example = written["blocks"]
+    assert equation == {"type": "equation", "latex": "y = e^{-x}", "name": "Decay", "note": "", "own_words": True}
+    assert plot["title"] == "Decay" and plot["caption"].startswith("It halves") and "formula" in plot["missing"]
+    assert example["steps"] == [{"label": "Plug in", "text": "$y(0) = 1$."}] and "missing" not in example
+
+
 def test_a_document_lists_its_textbook_sections_on_the_dashboard(world):
     engine, _ = world
     made = engine.create_doc({"kind": "equation_sheet", "title": "Sheet", "subject": "MAE 692", "source": "memory",

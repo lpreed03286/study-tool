@@ -165,6 +165,8 @@ class App:
             return engine.create_set(args)
         if name == "create_doc":
             return engine.create_doc(args)
+        if name == "read_doc":
+            return engine.read_doc(args.get("doc", ""))
         if name == "system_check":
             return system.checkup()
         if name == "library_overview":
@@ -225,6 +227,8 @@ class App:
             return engine.course_delete(body.get("id", ""), bool(body.get("remove_items")))
         if action == "delete_items":
             return engine.delete_items(body.get("items") or [])
+        if action == "revise_doc":
+            return engine.revise_doc_request(body)
         if action == "doc_ask":
             return engine.ask_doc(body.get("doc", ""), body.get("block"), body.get("question", ""))
         if action == "doc_question_delete":

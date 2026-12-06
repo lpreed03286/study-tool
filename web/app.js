@@ -1255,8 +1255,9 @@ function requestRow(request) {
   const { form } = request;
   const stopped = request.state === "failed";
   const name = form.kind === "course" ? form.goal
-    : COURSE_ASK_NAMES[form.kind] ? [COURSE_ASK_NAMES[form.kind], form.section].filter(Boolean).join(" ")
-      : [form.topics || "Your own problems", bookName({ name: form.book, edition: form.edition })].filter(Boolean).join(" \u00b7 ");
+    : form.kind === "revise_doc" ? `Changes to ${form.title}`
+      : COURSE_ASK_NAMES[form.kind] ? [COURSE_ASK_NAMES[form.kind], form.section].filter(Boolean).join(" ")
+        : [form.topics || "Your own problems", bookName({ name: form.book, edition: form.edition })].filter(Boolean).join(" \u00b7 ");
   const message = stopped ? `This didn't finish: ${request.reason}` : "Claude is making this. If it has a question, it'll ask in your terminal.";
   return el("div", { class: `set-row pending${stopped ? " stopped" : ""}`, "data-request": request.id },
     el("div", { class: "info" },
@@ -2586,6 +2587,7 @@ async function startDoc() {
     for (const solution of document.querySelectorAll(".doc-solution")) solution.open = true;
   });
   const doc = await api(`/api/doc?${new URLSearchParams({ id: DOC_ID })}`);
+  setupReviseForm(doc);
   document.title = doc.title;
   $("home-title").textContent = doc.title;
   const facts = [KIND_NAMES[doc.kind], doc.subject, bookName(doc.textbook)].filter(Boolean);
@@ -2612,6 +2614,7 @@ async function startDoc() {
     el("h1", { class: "doc-print-title", text: doc.title }),
     el("div", { class: "doc-meta" }, ...facts.map((fact) => el("span", { class: "chip", text: fact })),
       guide && el("button", { id: "doc-ask-jump", type: "button", text: "Ask a question", onclick: () => openQuestionBox(null) })),
+    reviseBanner(doc.revising),
     el("div", { class: "doc-body" }, ...nodes),
     guide && el("section", { class: "doc-ask-all" }, el("h2", { text: "Questions" }),
       el("p", { class: "muted", text: "Ask about anything in this guide, or press ? beside any part to ask about just that part." }),
@@ -2623,6 +2626,161 @@ async function startDoc() {
     drawQuestions();
     const waiting = docQuestions.list.filter((entry) => entry.state === "pending");
     if (waiting.length) Promise.all(waiting.map((entry) => waitForAsk(entry.ask))).then(reloadQuestions);
+  }
+}
+
+// --- Requesting changes to a study guide or equation sheet --------------------
+
+// doc: the page's document; chosen: files dropped on the form; files: the library; picked: library file ids ticked.
+const revise = { doc: null, chosen: [], files: [], picked: new Set(), timer: null };
+const REVISE_DROP_TEXT = "New references (optional): drop them here, or click to choose. They're added to your library too.";
+
+function setupReviseForm(doc) {
+  revise.doc = doc;
+  const waiting = Boolean(doc.revising && doc.revising.state === "waiting");
+  $("doc-revise").disabled = waiting;
+  $("doc-revise").title = waiting ? "Claude is already making changes to this" : "Describe what to change, and Claude makes a new version";
+  watchRevision(doc);
+  if (revise.ready) return;
+  revise.ready = true;
+  $("doc-revise").addEventListener("click", openReviseForm);
+  $("revise-cancel").addEventListener("click", () => $("revise-dialog").close());
+  $("revise-form").addEventListener("submit", submitReviseForm);
+  $("revise-library-filter").addEventListener("input", drawReviseLibrary);
+  $("revise-files").addEventListener("change", (event) => {
+    revise.chosen = [...event.target.files];
+    showReviseFiles();
+  });
+  const drop = $("revise-drop");
+  for (const name of ["dragenter", "dragover"]) {
+    drop.addEventListener(name, (event) => {
+      event.preventDefault();
+      drop.classList.add("dragging");
+    });
+  }
+  drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("dragging");
+    revise.chosen = [...event.dataTransfer.files];
+    showReviseFiles();
+  });
+}
+
+function reviseBanner(revising) {
+  if (!revising) return null;
+  const stopped = revising.state === "failed";
+  return el("div", { class: `note-box doc-revising${stopped ? " stopped" : ""}`, "data-revising": revising.state },
+    el("span", { text: stopped ? `The changes you asked for didn't finish: ${revising.reason}`
+      : "Claude is making the changes you asked for. If it has a question, it'll ask in your terminal. This page reloads by itself when the new version is ready." }),
+    stopped && el("button", { type: "button", text: "Try again", onclick: () => changeRevision("retry_request", revising.id) }),
+    stopped && el("button", { type: "button", text: "Dismiss", onclick: () => changeRevision("dismiss_request", revising.id) }));
+}
+
+async function changeRevision(action, id) {
+  try {
+    await api("/api/action", { method: "POST", body: JSON.stringify({ action, id }) });
+    location.reload();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+// While Claude works, the page checks now and then, and reloads once the new version is saved or the request stops.
+function watchRevision(doc) {
+  clearTimeout(revise.timer);
+  if (!doc.revising || doc.revising.state !== "waiting") return;
+  revise.timer = setTimeout(async () => {
+    try {
+      const now = await api(`/api/doc?${new URLSearchParams({ id: DOC_ID })}`);
+      if (!now.revising || now.revising.state !== "waiting") location.reload();
+      else watchRevision(now);
+    } catch {
+      watchRevision(doc);
+    }
+  }, POLL_MS);
+}
+
+async function openReviseForm() {
+  revise.chosen = [];
+  revise.picked.clear();
+  $("revise-form").reset();
+  $("revise-error").hidden = true;
+  $("revise-progress").hidden = true;
+  showReviseFiles();
+  $("revise-dialog").showModal();
+  $("revise-changes").focus();
+  try { revise.files = (await api("/api/files")).files; } catch { revise.files = []; }
+  drawReviseLibrary();
+}
+
+function showReviseFiles() {
+  const count = revise.chosen.length;
+  $("revise-drop-text").textContent = count
+    ? `${count} file${count === 1 ? "" : "s"} chosen: ${revise.chosen.map((file) => file.name).join(", ")}`
+    : REVISE_DROP_TEXT;
+}
+
+// The library as a checklist, this page's own topic first.
+function drawReviseLibrary() {
+  const words = $("revise-library-filter").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const topic = topicKey(revise.doc.topic || revise.doc.subject || "");
+  const own = (file) => (topicKey(file.class) === topic ? 1 : 0);
+  const files = revise.files.filter((file) => words.every((word) => `${file.name} ${file.class}`.toLowerCase().includes(word)))
+    .sort((a, b) => own(b) - own(a) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  $("revise-library-box").hidden = !revise.files.length;
+  $("revise-library-list").replaceChildren(...(files.length ? files.map((file) => el("label", {},
+    el("input", { type: "checkbox", value: file.id, checked: revise.picked.has(file.id), "data-library-pick": file.id,
+      onchange: (event) => { if (event.target.checked) revise.picked.add(file.id); else revise.picked.delete(file.id); } }),
+    el("span", { text: file.name }), el("span", { class: "muted", text: file.class })))
+    : [el("p", { class: "muted", text: "No files match." })]));
+}
+
+// New references go into the library under this page's topic, and their ids go with the request.
+async function uploadReviseFiles() {
+  if (!revise.chosen.length) return [];
+  const doc = revise.doc;
+  const details = { class_name: doc.topic || doc.subject || UNSORTED_TOPIC, subject: doc.area || "", doc_type: "Reference" };
+  const progress = $("revise-progress");
+  progress.hidden = false;
+  progress.replaceChildren();
+  const ids = [];
+  for (const file of revise.chosen) {
+    const row = el("li", { text: `${file.name}: saving and reading...` });
+    progress.append(row);
+    try {
+      const entry = await uploadOne(file, details);
+      ids.push(entry.id);
+      row.textContent = `${file.name}: ${entry.duplicate ? "already in your library" : "added to your library"}.`;
+    } catch (error) {
+      row.textContent = `${file.name}: ${error.message}`;
+      row.className = "failed";
+      throw new Error(`${file.name} couldn't be added, so nothing was sent. ${error.message}`);
+    }
+  }
+  return ids;
+}
+
+async function submitReviseForm(event) {
+  event.preventDefault();
+  $("revise-submit").disabled = true;
+  $("revise-error").hidden = true;
+  try {
+    const changes = $("revise-changes").value.trim();
+    if (!changes) throw new Error("Say what you'd like changed.");
+    const files = await uploadReviseFiles();
+    const doc = await api("/api/action", { method: "POST", body: JSON.stringify({
+      action: "revise_doc", doc: DOC_ID, changes, files, library_files: [...revise.picked] }) });
+    $("revise-dialog").close();
+    $("main").querySelector(".doc-revising")?.remove();
+    $("main").querySelector(".doc-meta").after(reviseBanner(doc.revising));
+    setupReviseForm(doc);
+    toast("Sent to Claude. This page reloads by itself when the new version is ready.");
+  } catch (error) {
+    $("revise-error").textContent = error.message;
+    $("revise-error").hidden = false;
+  } finally {
+    $("revise-submit").disabled = false;
   }
 }
 

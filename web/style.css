@@ -297,6 +297,7 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 .result-row.wrong .mark { color: var(--bad); }
 
 /* The home page shares the header. <html data-page> is set in index.html. */
+:root:not([data-page="doc"]) #doc-revise { display: none !important; }
 :root[data-page="help"] :is(#new-set, #library-add, #doc-print, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
 :root:not([data-page="library"]) :is(#library-export, #library-import) { display: none !important; }
 :root[data-page="home"] :is(#home-link, #doc-print, #library-add, #set-picker, #book, #timer, #exam-toggle-label, #tabs, #fade-row, #tools),
@@ -342,7 +343,17 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
   background: var(--soft); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
 .pick-bar .spacer { flex: 1; }
 
-#new-dialog, #library-dialog { width: min(560px, calc(100vw - 32px)); max-width: none; }
+#new-dialog, #library-dialog, #revise-dialog { width: min(560px, calc(100vw - 32px)); max-width: none; }
+#revise-changes { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.revise-library-list { max-height: 180px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; }
+#revise-form label { font-size: 14px; color: var(--muted); }
+/* dialog input makes every input full width, which a checkbox in a list can't be. */
+.revise-library-list label { display: flex; gap: 8px; align-items: center; margin: 4px 0; color: var(--ink); cursor: pointer; }
+.revise-library-list input { width: auto; margin: 0; flex: none; }
+.revise-library-list span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.revise-library-list .muted { font-size: 13px; white-space: nowrap; }
+.doc-revising { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.doc-revising.stopped { border-color: var(--bad); }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-pair label { margin: 0; }
 .book-pair { grid-template-columns: 3fr 1fr; }

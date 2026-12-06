@@ -71,6 +71,7 @@
         <button id="library-export" type="button">Export</button>
         <button id="library-add" type="button" class="primary">Add files</button>
         <button id="ref-toggle" type="button" aria-expanded="false" aria-controls="ref-panel" hidden>Quick reference</button>
+        <button id="doc-revise" type="button" title="Describe what to change, and Claude makes a new version">Request changes</button>
         <button id="doc-print" type="button">Print or save as PDF</button>
         <span id="timer" hidden></span>
         <label id="exam-toggle-label"><input type="checkbox" id="exam-toggle"> Exam mode</label>
@@ -247,6 +248,32 @@
       <menu>
         <button id="new-cancel" type="button">Cancel</button>
         <button id="new-submit" type="submit" class="primary">Make it</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="revise-dialog">
+    <form id="revise-form">
+      <h2>Request changes</h2>
+      <p class="muted">Claude makes a new version of this page with your changes. The current version is kept in case you want it back.</p>
+      <label>What should change?
+        <textarea id="revise-changes" rows="5" maxlength="4000" required placeholder="For example: explain the index shift in more steps, add an example of Case 3 with a logarithm, and drop the radius of convergence part."></textarea>
+      </label>
+      <label id="revise-drop" class="drop-zone">
+        <input id="revise-files" type="file" multiple accept=".pdf,.pptx,.ppt,.odp,.docx,.doc,.odt,.rtf,.png,.jpg,.jpeg,.txt,.md">
+        <span id="revise-drop-text">New references (optional): drop them here, or click to choose. They're added to your library too.</span>
+      </label>
+      <div id="revise-library-box">
+        <label>Use files already in your library (optional)
+          <input id="revise-library-filter" type="search" placeholder="Filter by name or topic" autocomplete="off">
+        </label>
+        <div id="revise-library-list" class="revise-library-list" role="group" aria-label="Library files"></div>
+      </div>
+      <ul id="revise-progress" class="upload-progress" hidden></ul>
+      <p id="revise-error" role="alert" hidden></p>
+      <menu>
+        <button id="revise-cancel" type="button">Cancel</button>
+        <button id="revise-submit" type="submit" class="primary">Send to Claude</button>
       </menu>
     </form>
   </dialog>

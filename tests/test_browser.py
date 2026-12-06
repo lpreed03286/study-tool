@@ -1056,6 +1056,41 @@ def test_printing_shows_the_title_and_solutions_without_the_page_controls(server
     home.emulate_media(media="screen")
 
 
+def test_request_changes_sends_the_change_and_the_page_reloads_with_the_new_version(server, home):
+    blocks = [{"type": "heading", "text": "Formulas"}, {"type": "equation", "name": "Rule", "latex": "x^2+1", "note": "Note.", "own_words": True}]
+    made = server.tool("create_doc", kind="equation_sheet", title=f"Sheet to change {time.time_ns()}", subject="MAE 692", blocks=blocks)
+    assert made["created"], made
+    notes = upload(server, f"revise-notes-{time.time_ns()}.txt", b"Notes with the extra rule to add to the sheet, for the revision.")
+    home.goto(f"{server.url}&doc={made['doc']}")
+    home.locator(".doc").wait_for()
+    assert home.locator("#doc-revise").is_visible() and not home.locator(".doc-revising").count()
+
+    home.locator("#doc-revise").click()
+    home.locator("#revise-dialog").wait_for()
+    home.fill("#revise-changes", "Add the rule for x^3 too.")
+    home.fill("#revise-library-filter", notes["name"])
+    home.locator(f"[data-library-pick='{notes['id']}']").check()
+    before = len(server.prompts)
+    home.locator("#revise-submit").click()
+    home.locator(".doc-revising[data-revising='waiting']").wait_for()
+    assert not home.locator("#revise-dialog").is_visible() and home.locator("#doc-revise").is_disabled()
+    for _ in range(50):
+        sent = [p for p in server.prompts[before:] if made["doc"] in p["text"]]
+        if sent:
+            break
+        time.sleep(0.1)
+    text = sent[0]["text"]
+    assert "Add the rule for x^3 too." in text and notes["id"] in text and "read_doc" in text
+
+    written = server.tool("read_doc", doc=made["doc"])
+    revised = server.tool("create_doc", kind="equation_sheet", title="Changed sheet", subject="MAE 692", request_id=sent[0]["id"],
+                          blocks=[*written["blocks"], {"type": "equation", "name": "Cube", "latex": "x^3", "own_words": True}])
+    assert revised["created"] and revised["doc"] == made["doc"], revised
+    home.locator("#home-title", has_text="Changed sheet").wait_for(timeout=10000)
+    assert not home.locator(".doc-revising").count() and home.locator("#doc-revise").is_enabled()
+    assert home.errors == []
+
+
 def test_an_equation_sheet_sets_in_columns(server, home):
     blocks = [{"type": "heading", "text": "Formulas"}] + [{"type": "equation", "name": f"Rule {n}", "latex": f"x^{{{n}}}+1", "note": "Note.", "own_words": True} for n in range(8)]
     made = server.tool("create_doc", kind="equation_sheet", title="A sheet", subject="MAE 692", blocks=blocks)

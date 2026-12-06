@@ -425,18 +425,33 @@ class Engine:
         }, DOC_BASE_SECONDS + EXAMPLE_SECONDS * len(examples))
         if reply["failed"]:
             return {"ok": False, "created": False, "failed": reply["failed"]}
-        doc_id = self._new_id(request.get("title") or kind, self._doc_path)
+        old = self._revision_target(request)
+        doc_id = old["id"] if old else self._new_id(request.get("title") or kind, self._doc_path)
         built = [{**block, **checked[index]} for index, block in enumerate(reply["blocks"])]
         doc = {
-            "id": doc_id, "kind": kind, "title": request.get("title") or "Untitled", "created_at": time.time(),
+            "id": doc_id, "kind": kind, "title": request.get("title") or "Untitled",
+            "created_at": old["created_at"] if old else time.time(),
             "subject": str(request.get("subject") or ""), "textbook": book,
             "source": request.get("source") or "memory", "blocks": built,
+            # The blocks as written, so read_doc can hand them back for a revision.
+            "spec": {"blocks": blocks, "book_methods": request.get("book_methods") or {}},
         }
-        doc["topic"], doc["area"] = self._topic(request, link, doc["subject"] or book.get("name", ""))
+        if old:
+            # A revision keeps its place: same id, course link and topic unless the new version names one.
+            link = old.get("course")
+            doc["revised_at"] = time.time()
+            if not request.get("topic"):
+                request = {**request, "topic": old.get("topic", ""), "area": request.get("area") or old.get("area", "")}
+        topic_link = link if link and (not old or self.courses.exists(link["id"])) else None
+        doc["topic"], doc["area"] = self._topic(request, topic_link, doc["subject"] or book.get("name", ""))
         if link:
             doc["course"] = link
+        if old:
+            self._keep_version(old)
         write_json(self._doc_path(doc_id), doc)
-        if link:
+        if old:
+            self._questions_to_whole_guide(doc_id)
+        elif link:
             self.courses.link(link["id"], link["section"], link["role"], doc_id)
         if request.get("request_id"):
             self.dismiss_request(request["request_id"])
@@ -470,7 +485,100 @@ class Engine:
         path = self._doc_path(doc_id)
         if not path.exists():
             raise UserError(f"There's no document called {doc_id}.")
+        doc = read_json(path, None)
+        doc.pop("spec", None)  # only read_doc needs it, and the page shouldn't download it
+        revising = self._revision_request(doc_id)
+        return {**doc, "revising": {"state": revising["state"], "reason": revising.get("reason", ""), "id": revising["id"]}
+                if revising else None}
+
+    # --- Revising a document ----------------------------------------------------
+
+    def _revision_request(self, doc_id: str) -> dict | None:
+        return next((r for r in self._load_requests() if r["form"].get("kind") == "revise_doc" and r["form"].get("doc") == doc_id), None)
+
+    def _revision_target(self, request: dict) -> dict | None:
+        """The document a create_doc replaces: the one its revise_doc request names."""
+        form = next((r["form"] for r in self._load_requests() if r["id"] == request.get("request_id")), {})
+        if form.get("kind") != "revise_doc":
+            return None
+        path = self._doc_path(form["doc"])
+        if not path.exists():
+            raise UserError("The document being revised was deleted, so there's nothing to replace. Dismiss the request.")
         return read_json(path, None)
+
+    def _keep_version(self, doc: dict) -> None:
+        """The version a revision replaces, in case the new one is worse."""
+        folder = self.data / "doc_versions" / doc["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        write_json(folder / f"{int(time.time() * 1000)}.json", doc)
+
+    def _questions_to_whole_guide(self, doc_id: str) -> None:
+        """Questions point at parts by position, which a revision moves, so they're kept on the whole guide."""
+        path = self._questions_path(doc_id)
+        if not path.exists():
+            return
+        questions = read_json(path, [])
+        for entry in questions:
+            entry["block"] = None
+        write_json(path, questions)
+
+    def revise_doc_request(self, body: dict) -> dict:
+        """The Request changes button: what to change, and any references to use, go to Claude."""
+        doc = self.load_doc(str(body.get("doc") or ""))
+        changes = str(body.get("changes") or "").strip()
+        if not changes:
+            raise UserError("Say what you'd like changed.")
+        if len(changes) > 4000:
+            raise UserError("Keep the description under 4,000 characters.")
+        if doc["revising"] and doc["revising"]["state"] == "waiting":
+            raise UserError("Claude is already revising this. Wait for it to finish, or dismiss that request on the dashboard.")
+        files = self._uploaded([*(body.get("files") or []), *(body.get("library_files") or [])])
+        form = {"kind": "revise_doc", "doc": doc["id"], "doc_kind": doc["kind"], "title": doc["title"],
+                "changes": changes, "files": files, "uploaded": [str(i) for i in body.get("files") or []]}
+        request = {"id": uuid.uuid4().hex[:12], "created_at": time.time(), "form": form, "state": "waiting"}
+        with self.lock:
+            requests = [r for r in self._load_requests() if r["id"] != (doc["revising"] or {}).get("id")]
+            write_json(self._requests_path, [*requests, request])
+        self._send_request(request)
+        return self.load_doc(doc["id"])
+
+    def read_doc(self, doc_id: str) -> dict:
+        """A document's blocks as create_doc takes them, for a revision. One saved before blocks were
+        kept as written is rebuilt from what was saved, and each part that can't be says so."""
+        doc = read_json(self._doc_path(doc_id), None) if self._doc_path(doc_id).exists() else None
+        if doc is None:
+            raise UserError(f"There's no document called {doc_id}.")
+        spec = doc.get("spec")
+        blocks = spec["blocks"] if spec else [self._block_as_written(block) for block in doc["blocks"]]
+        return {"id": doc["id"], "kind": doc["kind"], "title": doc["title"], "subject": doc.get("subject", ""),
+                "topic": doc.get("topic", ""), "area": doc.get("area", ""), "textbook": doc.get("textbook") or {},
+                "source": doc.get("source", "memory"), "book_methods": (spec or {}).get("book_methods") or {},
+                "blocks_as_written": bool(spec), "blocks": blocks}
+
+    def _block_as_written(self, block: dict) -> dict:
+        def source(saved: dict) -> dict:
+            base = {"title": saved["title"], "quote": saved["quote"]}
+            if saved.get("kind") == "web":
+                return {**base, "url": saved["url"]}
+            if saved.get("kind") == "library":
+                return {**base, "library": saved["file_id"], "page": saved.get("page")}
+            return {**base, "file": str(self.data / "sources" / saved["file_id"]), "page": saved.get("page")}
+
+        kept = {k: v for k, v in block.items() if k not in ("sources", "own_words", "figure", "verified", "steps")}
+        if block.get("sources"):
+            kept["sources"] = [source(s) for s in block["sources"]]
+        if block.get("own_words"):
+            kept["own_words"] = True
+        if block["type"] == "plot":
+            figure = block.get("figure") or {}
+            kept.update({k: figure[k] for k in ("title", "alt", "caption") if figure.get(k)})
+            kept["missing"] = "Saved before plot formulas were kept: write its formula, range or matrix again from the title and caption, or leave it out."
+        if block["type"] == "example":
+            if block.get("verified"):
+                kept["missing"] = "Saved before the method was kept: choose its method (and section and topic) again so it can be verified."
+            else:
+                kept["steps"] = [{"label": s.get("label", ""), "text": s.get("text", "")} for s in block.get("steps") or []]
+        return kept
 
     # --- Questions on a study guide ------------------------------------------
 

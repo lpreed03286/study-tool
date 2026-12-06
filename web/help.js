@@ -229,6 +229,17 @@ const HELP_GROUPS = [
         ],
       },
       {
+        id: "revise", title: "Changing a guide or sheet",
+        what: "[[Request changes]] on a study guide or equation sheet asks Claude for a new version, with your changes.",
+        example: "If a guide skips steps you need, press [[Request changes]], type \"show every step of the index shift and add a Case 3 example\", and press [[Send to Claude]].",
+        how: [
+          "Describe what to change in a sentence or two. Claude keeps everything else as it was, sources included.",
+          "Drop new reference files on the form, or tick files already in your library, for Claude to use and cite. New files are added to your library too.",
+          "A note on the page says Claude is working on it, and the page reloads by itself with the new version, at the same address and in the same place on your dashboard.",
+          "The previous version is kept on your computer, in the doc_versions folder of your worksheet data. Questions you asked on parts of the old version stay, under the guide's questions.",
+        ],
+      },
+      {
         id: "print", title: "Printing",
         what: "[[Print or save as PDF]] gives a clean white printout on guides and equation sheets, with every solution opened.",
         example: "Press it, then choose Save to PDF in your browser's print window to keep a copy.",
