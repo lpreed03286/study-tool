@@ -908,3 +908,20 @@ def test_an_index_request_can_ask_claude_to_file_the_files(world, tmp_path):
     assert (entry["class_name"], entry["subject"], entry["doc_type"]) == ("HIST 201", "History", "Lecture slides")
     engine.request_index([notes["id"]])
     assert "Unsorted" not in claude.asks[-1]["text"], "a plain index request doesn't ask for sorting"
+
+
+def test_a_study_guides_method_steps_come_with_a_worked_walkthrough(world):
+    engine, _ = world
+    steps = {"type": "list", "items": ["Step 1. Find the shock angle.", "Step 2. Find the normal Mach number."], "own_words": True}
+    walkthrough = {"type": "example", "walkthrough": True, "problem": "Mach 2 over a 10 degree wedge.", "own_words": True,
+                   "steps": [{"label": "Step 1. Find the shock angle", "text": "$\\beta = 39.3^\\circ$"},
+                             {"label": "Step 2. Find the normal Mach number", "text": "$M_{n1} = 1.27$"}]}
+    later = [{"type": "heading", "text": "Expansions", "own_words": True}, walkthrough]
+    with pytest.raises(UserError, match='steps under "Oblique shocks" need a worked example'):
+        engine.create_doc({"kind": "study_guide", "title": "Shocks", "blocks": [*QUESTION_GUIDE, steps, *later]})
+    made = engine.create_doc({"kind": "study_guide", "title": "Shocks", "blocks": [*QUESTION_GUIDE, steps, walkthrough]})
+    assert made["created"], made
+    shown = engine.load_doc(made["doc"])["blocks"][-1]
+    assert shown["walkthrough"] is True and [s["label"] for s in shown["steps"]][0] == "Step 1. Find the shock angle"
+    sheet = engine.create_doc({"kind": "equation_sheet", "title": "Sheet", "blocks": [*QUESTION_GUIDE, steps]})
+    assert sheet["created"], "an equation sheet is a quick reference, not a lesson"

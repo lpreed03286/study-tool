@@ -156,7 +156,7 @@ function el(tag, attributes = {}, ...children) {
   for (const [key, value] of Object.entries(attributes)) {
     if (key === "html") node.innerHTML = value;
     else if (key === "text") node.textContent = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
     else if (key === "class") node.className = value;
     else if (value !== undefined && value !== null && value !== false) node.setAttribute(key, value);
   }
@@ -2083,11 +2083,13 @@ function docExample(block) {
     return row;
   });
   const label = block.verified ? "Answer verified by SymPy" : "Written by Claude, not checked by SymPy";
-  return el("section", { class: "doc-example", "data-example": block.verified ? "verified" : "written" },
+  return el("section", { class: "doc-example", "data-example": block.verified ? "verified" : "written", "data-walkthrough": block.walkthrough },
     el("h3", { html: richText(block.title || "Example") }),
     statement,
     el("div", { class: "meta" }, el("span", { class: `chip${block.verified ? "" : " warn"}`, text: label })),
-    el("details", { class: "doc-solution" }, el("summary", { text: "Show worked solution" }), ...steps));
+    // A walkthrough demonstrates the method's steps, so it's open; other examples are left to try first.
+    el("details", { class: "doc-solution", open: block.walkthrough },
+      el("summary", { text: block.walkthrough ? "Worked step by step" : "Show worked solution" }), ...steps));
 }
 
 function docSourceList(cited) {

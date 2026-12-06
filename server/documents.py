@@ -161,12 +161,14 @@ def _steps_from(plan: dict) -> list[dict]:
 
 def _example(block: dict, methods: dict, book_methods: dict) -> dict:
     title = str(block.get("title") or "")
+    walkthrough = bool(block.get("walkthrough"))  # shown open, demonstrating a method's steps
     method_id = block.get("method")
     if not method_id:
         steps = [{"label": _text(step, "label"), "text": _text(step, "text")} for step in block.get("steps") or []]
         if not steps:
             raise Refused("an example without a method needs written steps")
-        return {"type": "example", "title": title, "problem": _text(block, "problem"), "steps": steps, "verified": None}
+        return {"type": "example", "title": title, "problem": _text(block, "problem"), "steps": steps, "verified": None,
+                "walkthrough": walkthrough}
     method = methods.get(method_id)
     if method is None or method_id == "concept_questions":
         raise Refused(f"{method_id!r} can't verify an example")
@@ -175,7 +177,7 @@ def _example(block: dict, methods: dict, book_methods: dict) -> dict:
     notation = (book_methods.get(method_id) or {}).get("notation") or {}
     plan = build_and_verify(method, spec, notation)
     return {"type": "example", "title": title, "statement": spec["statement"], "ic": spec["ic"],
-            "steps": _steps_from(plan), "verified": plan["verified"]}
+            "steps": _steps_from(plan), "verified": plan["verified"], "walkthrough": walkthrough}
 
 
 def build_block(block: dict, methods: dict, book_methods: dict) -> dict:

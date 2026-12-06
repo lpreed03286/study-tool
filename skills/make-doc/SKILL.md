@@ -31,7 +31,9 @@ Use the topic, book, edition, sections or topics they gave. If they attached or 
 | `diagram` | `svg` and `alt`, plus optional `caption`; see step 4 |
 | `example` | see step 5 |
 
-**Study guide (`kind: "study_guide"`):** teach each topic in the book's order: what it is, when to use it, the method's steps, and common mistakes. Keep it short enough to study from. Add examples only if they asked for them.
+**Study guide (`kind: "study_guide"`):** teach each topic in the book's order: what it is, when to use it, the method's steps, a worked example of those steps, and common mistakes. Keep it short enough to study from.
+
+**Worked steps (required for math and any multi-step method):** never leave a method's steps abstract. Write them as a `list` whose items start "Step 1.", "Step 2.", and so on, then work one problem through them in the same section with an example that has `"walkthrough": true` (step 5). Its steps match the list one for one: each is labeled with the step it applies ("Step 2. Substitute u = 1/y") and shows that step done on the problem, with the numbers, so the student sees how the method is applied, not just what it says. The page shows a walkthrough open, while other examples stay collapsed for the student to try first. The server refuses a study guide with a "Step 1" list and no walkthrough in its section.
 
 **Quick reference (required):** a study guide has a panel the student can open from anywhere, and these blocks fill it. Every `definition` goes in its Definitions tab, every `equation` in Equations and every `nomenclature` in Nomenclature, on top of appearing where you put them, and the tabs are grouped by section heading. The server refuses a study guide with no `definition`, or with equations but no `nomenclature`. So write a `definition` for every key concept in each section, list every symbol the guide's equations use with its meaning and unit in `nomenclature`, and give each equation a `name`. Add `"tab": "Name"` to any other block to put it in a tab of its own, such as a table of which formula to use. Keep tabs few and only for things worth looking up.
 
@@ -55,7 +57,7 @@ For something a formula can't plot, such as a free-body diagram, circuit, mixing
 
 ## 5. Example problems
 
-Only include these if the student asked for them. Prefer one the server can verify:
+Every method with steps gets a walkthrough (step 2). Add more examples if the student asked for them, or where a second case is worth showing. Prefer one the server can verify:
 
 `{"type": "example", "title": "Modification Rule", "method": "undetermined_coefficients", "statement": "y''-y=e^{x}", "ic": [], "section": "2.7", "topic": "Nonhomogeneous linear ODEs"}`
 
@@ -66,6 +68,16 @@ If no method fits, or the subject isn't one SymPy can check, write it out:
 `{"type": "example", "title": "...", "problem": "...", "steps": [{"label": "...", "text": "..."}]}`
 
 The page labels these as written by Claude and not checked by SymPy. Work each one through carefully.
+
+**A walkthrough** is a written example with `"walkthrough": true`, because the server's computed steps don't follow your step list. Label each step to match the list and show the work for that step. Use the same problem as a verified example right after it (`method`, same `statement`), so SymPy confirms the answer the walkthrough reaches:
+
+```json
+{"type": "example", "walkthrough": true, "title": "Worked: Bernoulli with a = 2", "problem": "Solve $y' + y = xy^2$.",
+ "steps": [{"label": "Step 1. Read off p, g and a", "text": "$p = 1$, $g = x$, $a = 2$."},
+           {"label": "Step 2. Substitute u = y^{1-a}", "text": "$u = y^{-1}$, so $u' - u = -x$."}, ...]}
+```
+
+A walkthrough without a method needs `sources` or `own_words` like any written example.
 
 ## 6. Cite sources
 

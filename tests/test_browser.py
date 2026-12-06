@@ -960,6 +960,9 @@ GUIDE = [
     {"type": "example", "title": "Verified one", "method": "undetermined_coefficients", "statement": "y''+3y'+2y=3e^{2x}",
      "section": "2.7", "topic": "Nonhomogeneous linear ODEs"},
     {"own_words": True, "type": "example", "title": "Written one", "problem": "A beam carries $w$.", "steps": [{"label": "Sum moments", "text": "$M=wL$"}]},
+    {"own_words": True, "type": "example", "walkthrough": True, "title": "Worked", "problem": "Solve $y''+3y'+2y=0$.",
+     "steps": [{"label": "Find $\\lambda$", "text": "$\\lambda^2+3\\lambda+2=0$, so $\\lambda=-1,-2$."},
+               {"label": "Read the damping case", "text": "Two real roots: overdamped."}]},
 ]
 
 
@@ -967,7 +970,7 @@ GUIDE = [
 def guide(server):
     made = server.tool("create_doc", kind="study_guide", title=f"Guide {time.time_ns()}", subject="MAE 692", textbook=BOOK, blocks=GUIDE, source="memory")
     assert made["created"], made
-    assert (made["examples_verified"], made["examples_not_checked"], made["plots"], made["diagrams"]) == (1, 1, 2, 1)
+    assert (made["examples_verified"], made["examples_not_checked"], made["plots"], made["diagrams"]) == (1, 2, 2, 1)
     return made["doc"]
 
 
@@ -993,9 +996,11 @@ def test_a_study_guide_lists_opens_and_draws_every_block(server, home, guide):
     picture = home.locator(".diagram img")
     assert picture.evaluate("node => node.complete && node.naturalWidth > 0"), "the drawing loads"
 
-    verified, written = home.locator("[data-example='verified']"), home.locator("[data-example='written']")
+    verified, written = home.locator("[data-example='verified']"), home.locator("[data-example='written']:not([data-walkthrough])")
     assert "verified by SymPy" in verified.inner_text() and "not checked by SymPy" in written.inner_text()
     assert not verified.locator(".doc-step").first.is_visible(), "you can try it first"
+    worked = home.locator("[data-walkthrough]")
+    assert worked.locator(".doc-step").first.is_visible() and "Worked step by step" in worked.inner_text(), "a walkthrough demonstrates the steps"
     verified.locator("summary").click()
     assert verified.locator(".doc-step").first.is_visible() and verified.locator(".doc-step .katex").count() > 0
     assert "Enter" not in verified.inner_text() and "List a" not in verified.inner_text(), "worksheet instructions stay on worksheets"

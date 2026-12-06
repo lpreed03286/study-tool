@@ -32,6 +32,7 @@ NEUTRAL_RATE_ATTEMPTS = 3  # how many tries' worth of doubt a step type starts w
 DIFFICULTIES = ("textbook", "easier", "harder", "challenge")
 MAX_REQUESTED_PROBLEMS = 30
 DOC_KINDS = {"study_guide", "equation_sheet"}
+STEP_ONE = re.compile(r"\s*step\s*1\b", re.I)  # a list of a method's steps starts like this
 FORM_KINDS = {"worksheet", "quiz", *DOC_KINDS, "course"}
 QUIZ_STYLES = ("mixed", "multiple_choice", "short_answer")
 # The kinds of questions the New form offers. A worksheet adds its step-by-step problems and concept questions.
@@ -474,6 +475,24 @@ class Engine:
             raise UserError("A study guide needs a definition block for each key concept, for its quick reference panel.")
         if "equation" in kinds and "nomenclature" not in kinds:
             raise UserError("A study guide with equations needs a nomenclature block listing their symbols, for its quick reference panel.")
+        Engine._require_walkthroughs(blocks)
+
+    @staticmethod
+    def _require_walkthroughs(blocks: list[dict]) -> None:
+        """A method's steps are shown applied, one at a time, to a problem in the same section."""
+        sections: list[tuple[str, list[dict]]] = [("the start", [])]
+        for block in blocks:
+            if block.get("type") == "heading":
+                sections.append((str(block.get("text") or "a heading"), []))
+            else:
+                sections[-1][1].append(block)
+        for title, section in sections:
+            has_steps = any(block.get("type") == "list" and any(STEP_ONE.match(str(item)) for item in block.get("items") or [])
+                            for block in section)
+            worked = any(block.get("type") == "example" and block.get("walkthrough") for block in section)
+            if has_steps and not worked:
+                raise UserError(f"The steps under \"{title}\" need a worked example that applies each of them in turn: "
+                                "add an example with walkthrough: true to that section. See the make-doc skill.")
 
     def source_file(self, name: str) -> Path | None:
         """A saved source file by its hash name, which can't reach anything else."""
