@@ -314,3 +314,14 @@ def test_what_is_not_an_export_is_refused(library, tmp_path):
 def test_an_export_name_cannot_reach_anything_else(library):
     for bad in ("../meta.json", "abc.zip", "a" * 32 + ".exe", ""):
         assert library.export_path(bad) is None
+
+
+@needs_pdf
+def test_indexing_can_rename_a_file_to_say_what_it_is(library, tmp_path):
+    entry = add(library, tmp_path)
+    saved = library.save_index(entry["id"], "Slides on oscillations.", [], [], name="PHYS 101 Ch 11: oscillations")
+    assert saved["name"] == "PHYS 101 Ch 11 oscillations" + entry["ext"] == library.get(entry["id"])["name"]
+    assert saved["name"] in library.overview("Waves")["overviews"]["PHYS 101 Waves"]
+    assert library.save_index(entry["id"], "Slides.", [], [])["name"] == saved["name"]
+    with pytest.raises(LibraryError):
+        library.save_index(entry["id"], "Slides.", [], [], name=" /// ")

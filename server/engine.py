@@ -375,7 +375,8 @@ class Engine:
         return self.library_view()
 
     def save_library_index(self, args: dict) -> dict:
-        saved = self.library.save_index(args.get("file", ""), args.get("summary", ""), args.get("topics") or [], args.get("descriptions") or [])
+        saved = self.library.save_index(args.get("file", ""), args.get("summary", ""), args.get("topics") or [], args.get("descriptions") or [],
+                                         args.get("name") or "")
         if not saved["pictures_not_read_yet"]:
             self._finish_index(saved["file"])
         return saved

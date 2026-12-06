@@ -18,6 +18,7 @@ Each file's text is already saved and searchable, so the index only has to tell 
    - `summary`: one or two sentences on what the file is and what it covers.
    - `topics`: `{"topic": "...", "pages": "12-18"}` entries, using the terms the material uses. Prefer about 5 to 25 for a typical file, with enough detail to find things.
    - `descriptions`: see below.
+   - `name`: a new name whenever the current one doesn't say what the file is, such as a scanner or camera name ("CamScanner 12-5-26 19.17_3.JPG", "IMG_2041.jpg") or a bare page range ("41-64.pdf"). Name it by its source, chapter and section and what's on it, so the student can find it when picking references, for example "Kreyszig 10e 5.3 p182 - indicial equation, three cases" or "Kreyszig 10e Ch 2 pp41-64 - 2.1-2.4 second-order linear ODEs". Pages from one book should share a prefix so they sort together. Leave it out when the name is already relevant, like "MAE 754 Lecture notes Chapter 2 v7.pdf" or "Homework_3_LReed_Problem_1.pdf".
    - `request_id`, if the request names one.
 
 ## Sorting files the student didn't describe

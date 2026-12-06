@@ -426,11 +426,13 @@ const TOOLS: ToolDefinition[] = [
   },
   {
     name: 'library_save_index',
-    description: "Saves a library file's summary, topics by page and descriptions of picture pages. See the make-index skill.",
+    description:
+      "Saves a library file's summary, topics by page and descriptions of picture pages, and renames it when its name doesn't say what it is. See the make-index skill.",
     inputSchema: {
       type: 'object',
       properties: {
         file: { type: 'string' },
+        name: { type: 'string', description: 'A new name that says what the file is, such as "Kreyszig 10e 5.3 p182 - indicial equation". Leave out when the name already does.' },
         summary: { type: 'string' },
         topics: { type: 'array', items: { type: 'object', properties: { topic: { type: 'string' }, pages: { type: 'string' } }, required: ['topic'] } },
         descriptions: { type: 'array', items: { type: 'object', properties: { page: { type: 'number' }, text: { type: 'string' } }, required: ['page', 'text'] } },

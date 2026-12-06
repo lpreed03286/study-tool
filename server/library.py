@@ -411,11 +411,13 @@ class Library:
         start = max(0, found.start() - SNIPPET_CHARS // 2) if found else 0
         return flat[start:start + SNIPPET_CHARS]
 
-    def save_index(self, file_id: str, summary: str, topics: list[dict], descriptions: list[dict]) -> dict:
+    def save_index(self, file_id: str, summary: str, topics: list[dict], descriptions: list[dict], name: str = "") -> dict:
         if not str(summary or "").strip():
             raise LibraryError("Give the file a short summary.")
         with self.lock:
             entry = self.get(file_id)
+            if str(name or "").strip():
+                entry["name"] = self._clean_name(str(name), entry["ext"])
             for item in descriptions or []:
                 page = int(item["page"])
                 if not 1 <= page <= entry["pages"]:
@@ -425,7 +427,15 @@ class Library:
                           "topics": [{"topic": str(t["topic"]), "pages": str(t.get("pages", ""))} for t in topics or []]})
             self._save(entry)
             self._write_overview(class_label(entry))
-        return {"file": file_id, "indexed": True, "pictures_not_read_yet": self._unread(entry), "overview": class_label(entry)}
+        return {"file": file_id, "name": entry["name"], "indexed": True, "pictures_not_read_yet": self._unread(entry), "overview": class_label(entry)}
+
+    @staticmethod
+    def _clean_name(name: str, ext: str) -> str:
+        """A name that says what the file is, keeping its extension so it still opens."""
+        name = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", name).split())[:180].strip()
+        if not name:
+            raise LibraryError("Give the file a name.")
+        return name if name.lower().endswith(ext.lower()) else name + ext
 
     def pending(self, entries: list[dict] | None = None) -> list[dict]:
         """What still needs indexing, and how to see any pictures that need reading."""
