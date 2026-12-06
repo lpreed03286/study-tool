@@ -447,12 +447,16 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .topic-head button, .topic-head a { font-size: 13px; }
 /* The dashboard */
 .dashboard h2 { font-size: 16px; margin: 22px 0 8px; }
-.dash-search { display: block; margin: 4px 0 14px; }
+.dash-search-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; }
+.dash-search { display: block; flex: 1; min-width: 0; }
 .dash-search input { width: 100%; font-size: 17px; padding: 10px 12px; border-radius: 8px; }
+.dash-select { flex: none; padding: 10px 16px; }
 .dash-more { display: inline-block; margin: 2px 0 0; font-size: 14px; color: var(--accent); }
-.dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
-.dash-toolbar .spacer { flex: 1; }
+/* The menus share one line; only Topic, with the longest names, shrinks to fit. A narrow window wraps them. */
+.dash-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
 .dash-toolbar label { font-size: 14px; color: var(--muted); }
+.dash-toolbar label:not([data-dash-label="topic"]) { flex-shrink: 0; }
+@media (max-width: 760px) { .dash-toolbar { flex-wrap: wrap; } .dash-toolbar label:not([data-dash-label="topic"]) { flex-shrink: 1; } }
 .topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .topic-card { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; color: inherit; text-decoration: none; min-width: 0; }
 .topic-card:hover, .topic-card:focus-visible { border-color: var(--accent); }
@@ -467,8 +471,8 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 #page-tabs a[aria-current="page"] { color: var(--ink); background: var(--soft); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
 #page-tabs .tab-soon { color: var(--muted); opacity: 0.55; cursor: not-allowed; }
 #page-tabs .tab-soon:hover { background: none; color: var(--muted); }
-.dash-toolbar label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.dash-toolbar select { max-width: 200px; }
+.dash-toolbar label { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.dash-toolbar select { flex: 1 1 auto; min-width: 0; width: auto; text-overflow: ellipsis; }
 .dash-more-button { display: block; margin: 4px auto 12px; }
 #toast {
   position: fixed;

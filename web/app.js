@@ -1282,7 +1282,7 @@ function renderHome(library) {
 // --- The dashboard: search, filters and one sorted list of everything ---
 
 const LIST_PAGE = 20;
-const DASH_FILTERS = [["area", "Area", "All areas"], ["topic", "Topic", "All topics"], ["kind", "Type", "Everything"],
+const DASH_FILTERS = [["area", "Area", "All areas"], ["topic", "Topic", "All topics"], ["kind", "Type", "All types"],
   ["section", "Section", "All sections"]];
 const KIND_OPTIONS = [["worksheet", "Worksheets"], ["quiz", "Quizzes"], ["study_guide", "Study guides"],
   ["equation_sheet", "Equation sheets"], ["course", "Courses"]];
@@ -1361,22 +1361,24 @@ function buildDashboard() {
     dash.shown = LIST_PAGE;
     renderDashboard(home.library);
   };
+  // Each menu's first choice ("All areas") names it, so the label is only for screen readers and the tooltip.
   const menus = DASH_FILTERS.map(([name, label]) => {
-    const select = el("select", { "data-dash": name });
+    const select = el("select", { "data-dash": name, "aria-label": label, title: label });
     select.addEventListener("change", changed(name, select));
-    return el("label", { "data-dash-label": name }, document.createTextNode(`${label} `), select);
+    return el("label", { "data-dash-label": name }, select);
   });
   const sort = el("select", { "data-dash": "sort" }, ...SORT_OPTIONS.map(([value, text]) => el("option", { value, text })));
   sort.value = dashChoice("sort") || "recent";
   sort.addEventListener("change", changed("sort", sort));
   const box = el("div", { class: "dashboard" },
-    el("label", { class: "dash-search" }, search),
-    el("div", { class: "dash-toolbar" }, ...menus, el("span", { class: "spacer" }), el("label", {}, document.createTextNode("Sort "), sort),
+    el("div", { class: "dash-search-row" },
+      el("label", { class: "dash-search" }, search),
       el("button", { type: "button", class: "dash-select", text: "Select", onclick: () => {
         dash.selecting = !dash.selecting;
         dash.picked.clear();
         renderDashboard(home.library);
       } })),
+    el("div", { class: "dash-toolbar" }, ...menus, el("label", {}, document.createTextNode("Sort "), sort)),
     el("div", { class: "dash-making" }),
     el("div", { class: "dash-list" }),
     el("button", { type: "button", class: "dash-more-button", hidden: true, onclick: () => { dash.shown += LIST_PAGE; renderDashboard(home.library); } }),
@@ -1420,7 +1422,7 @@ function renderDashboard(library) {
   }
   const topic = fillDashMenu("topic", "All topics",
     [...topics].sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true })));
-  const kind = fillDashMenu("kind", "Everything", KIND_OPTIONS);
+  const kind = fillDashMenu("kind", "All types", KIND_OPTIONS);
   const sections = topic ? [...new Set(everything.filter((item) => topicKey(item.topic) === topic).flatMap(itemSections))]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
   const section = fillDashMenu("section", "All sections", sections.map((value) => [value, value]));
