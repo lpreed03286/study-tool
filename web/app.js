@@ -2041,7 +2041,12 @@ function docBlock(block) {
       block.note && el("div", { class: "muted", html: richText(block.note) }));
   }
   if (block.type === "table") {
-    return el("div", { class: "table-scroll" }, el("table", { class: "doc-table" },
+    // Cells of long prose would each wrap in half a sheet, so an equation sheet runs that table full width.
+    const cells = [block.headers, ...block.rows].flat();
+    const wide = cells.join(" ").replace(/\$[^$]*\$/g, "x").length / cells.length > 25;
+    // A short table stays in one piece; only a long one may continue in the next column.
+    const long = block.rows.length > 12;
+    return el("div", { class: `table-scroll${wide ? " wide" : ""}${long ? " long" : ""}` }, el("table", { class: "doc-table" },
       el("tr", {}, ...block.headers.map((cell) => el("th", { html: richText(cell) }))),
       ...block.rows.map((row) => el("tr", {}, ...row.map((cell) => el("td", { html: richText(cell) }))))));
   }
@@ -2614,8 +2619,10 @@ async function startDoc() {
   }
   const numberOf = (source) => cited.findIndex((seen) => keyOf(seen) === keyOf(source)) + 1;
   const guide = doc.kind === "study_guide";
+  const sheet = doc.kind === "equation_sheet";
   const nodes = doc.blocks.flatMap((block, index) => {
-    const node = docBlock(block);
+    // A sheet sets its math at text size, so integrals and fractions don't take two lines each.
+    const node = docBlock(sheet && block.type === "equation" ? { ...block, latex: `\\textstyle ${block.latex}` } : block);
     const row = sourceRow(block, numberOf);
     // Every part of a guide can be asked about, so each gets its own wrapper.
     if (guide) return [el("div", { class: "doc-item asked", "data-block": index }, askButton(index), node, row, questionBox(index))];
@@ -2624,7 +2631,6 @@ async function startDoc() {
     return block.type === "heading" ? [node, row] : [el("div", { class: "doc-item" }, node, row)];
   });
   if (guide) setupReference(doc, numberOf);
-  const sheet = doc.kind === "equation_sheet";
   $("main").replaceChildren(el("article", { class: `doc doc-${doc.kind}` },
     el("h1", { class: "doc-print-title", text: doc.title }),
     el("div", { class: "doc-meta" }, ...facts.map((fact) => el("span", { class: "chip", text: fact })),

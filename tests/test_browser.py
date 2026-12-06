@@ -1266,6 +1266,9 @@ def test_an_equation_sheet_fits_without_scrolling_and_prints_without_sources(ser
     home.wait_for_function(f"({overflowing})() === 0")
     assert home.locator(".doc-equation .math").first.evaluate("n => n.style.fontSize") != "", "the long one was set smaller"
     assert home.locator(".doc-equation .math").last.evaluate("n => n.style.fontSize") == "", "a short one keeps its size"
+    assert home.locator(".doc-equation .math .mfrac").count() > 0 and home.locator(".doc-equation .math").first.evaluate(
+        "n => n.querySelector('.mfrac').getBoundingClientRect().height < 2.2 * parseFloat(getComputedStyle(n).fontSize)"), "math is set at text size, not display size"
+    assert home.locator(".table-scroll.wide").count() == 0, "a table of math stays in its column"
     home.set_viewport_size({"width": 900, "height": 800})
     home.wait_for_function(f"({overflowing})() === 0")
 
@@ -1277,7 +1280,7 @@ def test_an_equation_sheet_fits_without_scrolling_and_prints_without_sources(ser
     home.locator(".doc-equation").first.wait_for()
     assert not home.locator("[data-show-sources]").is_checked(), "remembered for the next printout"
     home.evaluate("window.dispatchEvent(new Event('beforeprint'))")
-    assert home.evaluate("document.querySelector('main').clientWidth") == 720, "laid out at paper width"
+    assert home.evaluate("document.querySelector('main').clientWidth") == 749, "laid out at paper width, 7.8 inches"
     home.wait_for_function(f"({overflowing})() === 0")
     home.emulate_media(media="print")
     assert not home.locator(".sheet-sources-toggle").is_visible() and not home.locator(".doc-sources").is_visible()
