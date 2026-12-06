@@ -644,7 +644,8 @@ textarea { width: 100%; min-height: 110px; }
 .doc-equation_sheet .table-scroll { break-inside: avoid; }
 .doc-equation_sheet .table-scroll.long { break-inside: auto; }
 .doc-equation_sheet .sources-row { margin: 0 0 4px; font-size: 0.85em; }
-@media (max-width: 720px) { .doc-equation_sheet .doc-body { columns: 1; } }
+/* Phones get one column; paper always gets two, whatever width the browser gives the printout. */
+@media screen and (max-width: 720px) { .doc-equation_sheet .doc-body { columns: 1; } }
 /* Nothing scrolls on a sheet: app.js sets a wide equation or table smaller until it fits. */
 .doc-equation_sheet :is(.table-scroll, .doc-equation .math) { overflow: visible; }
 .doc.hide-sources :is(.sources-row, .doc-sources, .doc-source) { display: none; }

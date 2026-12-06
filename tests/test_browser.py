@@ -1284,7 +1284,11 @@ def test_an_equation_sheet_fits_without_scrolling_and_prints_without_sources(ser
     home.wait_for_function(f"({overflowing})() === 0")
     home.emulate_media(media="print")
     assert not home.locator(".sheet-sources-toggle").is_visible() and not home.locator(".doc-sources").is_visible()
+    home.set_viewport_size({"width": 700, "height": 800})
+    assert home.locator(".doc-body").evaluate("n => getComputedStyle(n).columnCount") == "2", "paper keeps two columns at any print width"
     home.emulate_media(media="screen")
+    assert home.locator(".doc-body").evaluate("n => getComputedStyle(n).columnCount") == "1", "a phone-width screen gets one"
+    home.set_viewport_size({"width": 1280, "height": 800})
     home.evaluate("window.dispatchEvent(new Event('afterprint'))")
     home.locator("[data-show-sources]").check()
 
