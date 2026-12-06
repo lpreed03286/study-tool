@@ -2624,10 +2624,12 @@ async function startDoc() {
     return block.type === "heading" ? [node, row] : [el("div", { class: "doc-item" }, node, row)];
   });
   if (guide) setupReference(doc, numberOf);
+  const sheet = doc.kind === "equation_sheet";
   $("main").replaceChildren(el("article", { class: `doc doc-${doc.kind}` },
     el("h1", { class: "doc-print-title", text: doc.title }),
     el("div", { class: "doc-meta" }, ...facts.map((fact) => el("span", { class: "chip", text: fact })),
-      guide && el("button", { id: "doc-ask-jump", type: "button", text: "Ask a question", onclick: () => openQuestionBox(null) })),
+      guide && el("button", { id: "doc-ask-jump", type: "button", text: "Ask a question", onclick: () => openQuestionBox(null) }),
+      sheet && cited.length && sourcesToggle()),
     reviseBanner(doc.revising),
     el("div", { class: "doc-body" }, ...nodes),
     guide && el("section", { class: "doc-ask-all" }, el("h2", { text: "Questions" }),
@@ -2635,12 +2637,60 @@ async function startDoc() {
       questionBox(null)),
     cited.length ? docSourceList(cited) : null,
     el("p", { class: "muted doc-source", text: docSourceNote(doc, cited.length > 0) })));
+  if (sheet) setupSheetFit();
   if (guide) {
     docQuestions.list = (await api(`/api/doc_questions?${new URLSearchParams({ id: DOC_ID })}`)).questions;
     drawQuestions();
     const waiting = docQuestions.list.filter((entry) => entry.state === "pending");
     if (waiting.length) Promise.all(waiting.map((entry) => waitForAsk(entry.ask))).then(reloadQuestions);
   }
+}
+
+// An equation sheet is printed and used on paper, so its sources can be left off.
+function sourcesToggle() {
+  const box = el("input", { type: "checkbox", "data-show-sources": "true" });
+  box.checked = recall("worksheet-sheet-sources") !== "no";
+  const apply = () => {
+    box.closest(".doc")?.classList.toggle("hide-sources", !box.checked);
+    remember("worksheet-sheet-sources", box.checked ? "yes" : "no");
+  };
+  box.addEventListener("change", apply);
+  queueMicrotask(apply);
+  return el("label", { class: "sheet-sources-toggle" }, box, " Show sources");
+}
+
+// Nothing on an equation sheet scrolls: a wide equation or table is set smaller until it fits its column.
+function fitSheet() {
+  const nodes = [...document.querySelectorAll(".doc-equation_sheet :is(.doc-equation .math, .table-scroll)")];
+  const over = (node) => node.scrollWidth > node.clientWidth + 1;
+  for (const node of nodes) node.style.fontSize = "";
+  // Shrinking one part can rebalance the columns under another, so the whole sheet is checked again.
+  for (let round = 0; round < 3 && nodes.some(over); round += 1) {
+    for (const node of nodes) {
+      // Wrapping text and KaTeX's fixed spacing don't shrink in proportion, so a few passes, each a little under, settle it.
+      let scale = parseFloat(node.style.fontSize || "100") / 100;
+      for (let pass = 0; pass < 8 && over(node); pass += 1) {
+        scale *= 0.98 * node.clientWidth / node.scrollWidth;
+        node.style.fontSize = `${Math.floor(scale * 1000) / 10}%`;
+      }
+    }
+  }
+}
+
+function setupSheetFit() {
+  let queued = false;
+  window.addEventListener("resize", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; fitSheet(); });
+  });
+  // A printout is laid out at paper width, which differs from the window, so it's fitted at that width first.
+  window.addEventListener("beforeprint", () => { document.documentElement.classList.add("printing"); fitSheet(); });
+  window.addEventListener("afterprint", () => { document.documentElement.classList.remove("printing"); fitSheet(); });
+  // KaTeX's fonts load as the math is drawn, and they change its width.
+  document.fonts.addEventListener("loadingdone", fitSheet);
+  document.fonts.ready.then(fitSheet);
+  fitSheet();
 }
 
 // --- Requesting changes to a study guide or equation sheet --------------------

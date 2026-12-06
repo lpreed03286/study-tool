@@ -628,6 +628,16 @@ textarea { width: 100%; min-height: 110px; }
 .doc-equation_sheet .doc-body h2 { column-span: all; }
 .doc-equation_sheet .doc-body > :not(h2) { break-inside: avoid; }
 @media (max-width: 720px) { .doc-equation_sheet .doc-body { columns: 1; } }
+/* Nothing scrolls on a sheet: app.js sets a wide equation or table smaller until it fits. */
+.doc-equation_sheet :is(.table-scroll, .doc-equation .math) { overflow: visible; }
+.doc-equation_sheet .doc-table { font-size: 0.9em; }
+.doc-equation_sheet .doc-table th, .doc-equation_sheet .doc-table td { padding: 4px 6px; }
+.doc.hide-sources :is(.sources-row, .doc-sources, .doc-source) { display: none; }
+.sheet-sources-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 14px; }
+.sheet-sources-toggle input { width: auto; margin: 0; }
+/* Paper width, so a sheet fitted for printing matches the page. */
+:root.printing[data-page="doc"] main { width: 7.5in; max-width: 7.5in; padding: 0; margin: 0; }
+@page { margin: 0.5in; }
 
 @media print {
   :root, :root[data-theme="dark"] {
@@ -642,6 +652,7 @@ textarea { width: 100%; min-height: 110px; }
   :root.ref-open main { margin: 0; }
   main, :root[data-page="doc"] main { max-width: none; padding: 0; }
   .doc-print-title { display: block !important; }
+  .sheet-sources-toggle { display: none; }
   .source-url { display: block; }
   .doc-equation, .doc-example { padding: 6px 10px; margin: 6px 0; }
   .diagram img { padding: 0; }
