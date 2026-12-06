@@ -28,6 +28,7 @@ const HELP_GROUPS = [
           "Filter by Area, Topic, Type and Section. An area is a broad shelf, like Science or Languages, holding topics such as MAE 692 or Spanish, so choosing an area narrows the Topic menu. Section appears once a topic is chosen, and a set that lists several sections shows under each one.",
           "Sort by recently used, newest, name or least finished. The list shows 20 at a time, with [[Show more]] for the rest.",
           "Your search, filters and sort are remembered. [[Clear search and filters]] shows everything again.",
+          "To delete worksheets, quizzes and documents, press [[Select]], tick them (or [[Select all shown]] after filtering), then [[Delete]]. Their progress and saved questions go too, and it can't be undone. A course, and anything it made, is deleted from the course's own page; once the course is gone, the items it left in your list can be deleted here.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
           "[[New]] at the top makes a worksheet or quiz, study guide, equation sheet or course. Courses are listed here with everything else.",
           "The tabs at the top left switch between [[Dashboard]], [[Library]] and [[Help]] from any page. [[Statistics]] is a placeholder for later. Inside a worksheet, [[Dashboard]] takes you back.",

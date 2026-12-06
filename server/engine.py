@@ -572,6 +572,30 @@ class Engine:
                 "known_topics": sorted([*{t["topic"] for t in [*named.values(), *shelves.values()]}], key=str.lower),
                 "areas": sorted({a for a in [*(t["area"] for t in named.values()), *(f["subject"] for f in files)] if a}, key=str.lower)}
 
+    def delete_items(self, items: list[dict]) -> dict:
+        """Sets and documents chosen on the dashboard. A course's own items go with the course,
+        from its page, since its sections link to them; once the course is deleted they can go here."""
+        with self.lock:
+            found = []
+            for item in items:
+                kind, item_id = item.get("kind"), str(item.get("id") or "")
+                if kind not in ("set", "doc"):
+                    raise UserError("Only worksheets, quizzes and documents can be deleted here.")
+                path = self._set_path(item_id) if kind == "set" else self._doc_path(item_id)
+                if not path.exists():
+                    continue
+                saved = read_json(path, {})
+                if self.courses.exists((saved.get("course") or {}).get("id", "")):
+                    raise UserError(f"{saved.get('title') or item_id} belongs to a course. Delete it with the course, from the course's page.")
+                found.append((kind, item_id, path))
+            for kind, item_id, path in found:
+                path.unlink()
+                if kind == "set":
+                    self._progress_path(item_id).unlink(missing_ok=True)
+                else:
+                    self._questions_path(item_id).unlink(missing_ok=True)
+        return self.home_view()
+
     def _load_requests(self) -> list[dict]:
         return read_json(self._requests_path, [])
 

@@ -569,6 +569,42 @@ def test_a_question_left_unanswered_by_a_restart_says_so(world, tmp_path):
     assert entry["state"] == "failed" and "restarted" in entry["error"]
 
 
+def test_deleting_from_the_dashboard_removes_sets_and_docs_with_what_they_saved(world, tmp_path):
+    engine, _ = world
+    set_id, doc = make_set(engine), make_guide(engine)
+    engine.set_active(set_id, engine.load_set(set_id)["problems"][0]["id"])
+    engine.ask_doc(doc, 1, "What is beta?")
+    kept = make_guide(engine, "equation_sheet")
+    assert (tmp_path / "progress" / f"{set_id}.json").exists() and (tmp_path / "doc_questions" / f"{doc}.json").exists()
+
+    view = engine.delete_items([{"kind": "set", "id": set_id}, {"kind": "doc", "id": doc}, {"kind": "doc", "id": "gone-already"}])
+    assert view["sets"] == [] and [d["id"] for d in view["docs"]] == [kept]
+    for path in (f"sets/{set_id}.json", f"progress/{set_id}.json", f"docs/{doc}.json", f"doc_questions/{doc}.json"):
+        assert not (tmp_path / path).exists(), path
+
+    with pytest.raises(UserError, match="isn't a document name"):
+        engine.delete_items([{"kind": "doc", "id": "../library"}])
+    with pytest.raises(UserError, match="Only worksheets"):
+        engine.delete_items([{"kind": "course", "id": "x"}])
+
+
+def test_a_courses_own_items_are_deleted_with_the_course_until_it_is_gone(world, tmp_path):
+    engine, _ = world
+    doc = make_guide(engine)
+    saved = json.loads((tmp_path / "docs" / f"{doc}.json").read_text())
+    (tmp_path / "docs" / f"{doc}.json").write_text(json.dumps({**saved, "course": {"id": "spanish", "section": "1"}}))
+    (tmp_path / "courses").mkdir(exist_ok=True)
+    (tmp_path / "courses" / "spanish.json").write_text("{}")
+    kept = make_set(engine)
+
+    with pytest.raises(UserError, match="belongs to a course"):
+        engine.delete_items([{"kind": "set", "id": kept}, {"kind": "doc", "id": doc}])
+    assert (tmp_path / "sets" / f"{kept}.json").exists(), "nothing is deleted when one item is refused"
+
+    (tmp_path / "courses" / "spanish.json").unlink()
+    assert engine.delete_items([{"kind": "doc", "id": doc}])["docs"] == []
+
+
 @pytest.mark.parametrize("block, question, words", [
     (1, "   ", "Type your question"),
     (9, "Hi?", "isn't there"),

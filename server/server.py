@@ -223,6 +223,8 @@ class App:
             return engine.course_request(body)
         if action == "course_delete":
             return engine.course_delete(body.get("id", ""), bool(body.get("remove_items")))
+        if action == "delete_items":
+            return engine.delete_items(body.get("items") or [])
         if action == "doc_ask":
             return engine.ask_doc(body.get("doc", ""), body.get("block"), body.get("question", ""))
         if action == "doc_question_delete":

@@ -1211,7 +1211,8 @@ const isCourseRequest = (request) => request.form.kind === "course" || Boolean(C
 const isCourseStep = (request) => Boolean(COURSE_ASK_NAMES[request.form.kind]);
 const home = { library: null, waiting: new Set(), pollTimer: null,
   forcedTopic: MATERIALS_PAGE && params.get("topic") ? topicKey(params.get("topic")) : null };
-const dash = { query: "", files: null, shown: 20 };
+// selecting: Select mode, where rows tick instead of opening; picked: the ticked rows' pickKey values.
+const dash = { query: "", files: null, shown: 20, selecting: false, picked: new Set() };
 
 const homeAddress = () => `?${new URLSearchParams({ token: TOKEN })}`;
 const setAddress = (id) => `?${new URLSearchParams({ token: TOKEN, set: id })}`;
@@ -1291,8 +1292,50 @@ const dashChoice = (name) => recall(`worksheet-dash-${name}`) || "";
 const itemSections = (item) => (Array.isArray(item.sections) ? item.sections : []);
 
 function homeRow(item) {
-  if (item.phase) return courseRow(item);
-  return item.kind ? docRow(item) : setRow(item);
+  const row = item.phase ? courseRow(item) : item.kind ? docRow(item) : setRow(item);
+  return dash.selecting ? pickableRow(item, row) : row;
+}
+
+// "set:<id>" or "doc:<id>", or "" for a course or an item of one: those are deleted from the course's page.
+function pickKey(item) {
+  const courses = (home.library && home.library.courses) || [];
+  if (item.phase || (item.course && courses.some((course) => course.id === item.course))) return "";
+  return `${item.kind ? "doc" : "set"}:${item.id}`;
+}
+
+// In Select mode a row ticks instead of opening.
+function pickableRow(item, row) {
+  const key = pickKey(item);
+  row.classList.add("picking");
+  row.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (!key) return;
+    if (dash.picked.has(key)) dash.picked.delete(key);
+    else dash.picked.add(key);
+    renderDashboard(home.library);
+  });
+  if (!key) {
+    row.classList.add("unpickable");
+    row.title = item.phase ? "Delete a course from its own page." : "This belongs to a course. Delete it with the course, from the course's page.";
+    return row;
+  }
+  row.prepend(el("input", { type: "checkbox", class: "pick", checked: dash.picked.has(key), tabindex: "-1", "aria-label": `Select ${item.title}` }));
+  return row;
+}
+
+async function deletePicked() {
+  const items = [...dash.picked].map((key) => { const [kind, id] = key.split(":"); return { kind, id }; });
+  const noun = items.length === 1 ? "this item" : `these ${items.length} items`;
+  if (!items.length || !confirm(`Delete ${noun}? Any progress and saved questions go with them, and this can't be undone.`)) return;
+  try {
+    const library = await api("/api/action", { method: "POST", body: JSON.stringify({ action: "delete_items", items }) });
+    dash.picked.clear();
+    dash.selecting = false;
+    renderHome(library);
+    toast(items.length === 1 ? "Deleted." : `Deleted ${items.length} items.`);
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 function dashSelect(name) {
@@ -1328,7 +1371,12 @@ function buildDashboard() {
   sort.addEventListener("change", changed("sort", sort));
   const box = el("div", { class: "dashboard" },
     el("label", { class: "dash-search" }, search),
-    el("div", { class: "dash-toolbar" }, ...menus, el("span", { class: "spacer" }), el("label", {}, document.createTextNode("Sort "), sort)),
+    el("div", { class: "dash-toolbar" }, ...menus, el("span", { class: "spacer" }), el("label", {}, document.createTextNode("Sort "), sort),
+      el("button", { type: "button", class: "dash-select", text: "Select", onclick: () => {
+        dash.selecting = !dash.selecting;
+        dash.picked.clear();
+        renderDashboard(home.library);
+      } })),
     el("div", { class: "dash-making" }),
     el("div", { class: "dash-list" }),
     el("button", { type: "button", class: "dash-more-button", hidden: true, onclick: () => { dash.shown += LIST_PAGE; renderDashboard(home.library); } }),
@@ -1402,7 +1450,20 @@ function renderDashboard(library) {
   const empty = everything.length ? [el("p", { class: "muted", text: "Nothing matches." }), clear]
     : [el("p", { class: "muted", text: "Nothing here yet. Press New to make your first worksheet, quiz, guide or course." })];
   const count = filtered && items.length ? [el("p", { class: "library-count", text: `${items.length} of ${everything.length}` })] : [];
-  box.querySelector(".dash-list").replaceChildren(...(items.length ? [...count, ...items.slice(0, dash.shown).map(homeRow)] : empty));
+  // Something deleted elsewhere, or by Claude, can't stay ticked.
+  const keys = new Set(everything.map(pickKey));
+  for (const key of [...dash.picked]) if (!keys.has(key)) dash.picked.delete(key);
+  box.querySelector(".dash-select").textContent = dash.selecting ? "Done" : "Select";
+  const shownKeys = items.slice(0, dash.shown).map(pickKey).filter(Boolean);
+  const bar = dash.selecting ? [el("div", { class: "pick-bar" },
+    el("span", { text: `${dash.picked.size} selected` }),
+    el("button", { type: "button", text: "Select all shown", disabled: !shownKeys.length,
+      onclick: () => { for (const key of shownKeys) dash.picked.add(key); renderDashboard(home.library); } }),
+    el("button", { type: "button", text: "Clear selection", disabled: !dash.picked.size,
+      onclick: () => { dash.picked.clear(); renderDashboard(home.library); } }),
+    el("span", { class: "spacer" }),
+    el("button", { type: "button", class: "danger", text: "Delete", "data-action": "delete-picked", disabled: !dash.picked.size, onclick: deletePicked }))] : [];
+  box.querySelector(".dash-list").replaceChildren(...bar, ...(items.length ? [...count, ...items.slice(0, dash.shown).map(homeRow)] : empty));
   const more = box.querySelector(".dash-more-button");
   more.hidden = items.length <= dash.shown;
   more.textContent = `Show more (${items.length - dash.shown} left)`;

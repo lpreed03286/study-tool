@@ -1940,6 +1940,42 @@ def test_the_dashboard_searches_and_a_topic_link_opens_it_filtered(server, home)
     assert home.locator(f".set-row[data-set='{other['set']}']").count() == 0
 
 
+def test_select_ticks_rows_instead_of_opening_them_and_deletes_after_asking(server, home):
+    item = {"kind": "multiple_choice", "prompt": "Which is a noble gas?", "objective": "Gases",
+            "options": ["Neon", "Iron"], "correct": 0, "nudge": "N", "method_hint": "M", "own_words": True}
+    problem = {"statement": "\\text{Gases}", "method": "course_items", "section": "1", "topic": "Gases", "items": [item]}
+    topic = f"Delete test {time.time_ns()}"
+    gone = server.tool("create_set", title="Throwaway quiz", textbook={}, topic=topic, problems=[problem])
+    kept = server.tool("create_set", title="Keeper quiz", textbook={}, topic=topic, problems=[problem])
+    home.goto(server.url)
+    home.locator(".dashboard").wait_for()
+    home.fill("#dash-search", topic)
+    row = home.locator(f".dash-list .set-row[data-set='{gone['set']}']")
+    row.wait_for()
+
+    home.locator(".dash-select").click()
+    assert home.locator(".dash-select").inner_text() == "Done"
+    assert home.locator("[data-action='delete-picked']").is_disabled()
+    row.click()
+    assert "set=" not in home.url, "a row ticks in Select mode instead of opening"
+    assert row.locator("input.pick").is_checked() and "1 selected" in home.locator(".pick-bar").inner_text()
+
+    home.once("dialog", lambda dialog: dialog.dismiss())
+    home.locator("[data-action='delete-picked']").click()
+    assert row.count() == 1, "nothing goes when the question is turned down"
+
+    home.once("dialog", lambda dialog: dialog.accept())
+    home.locator("[data-action='delete-picked']").click()
+    home.locator(f".dash-list .set-row[data-set='{kept['set']}']").wait_for()
+    row.wait_for(state="detached")
+    assert home.locator(".dash-select").inner_text() == "Select" and not home.locator(".pick-bar").count()
+    home.reload()
+    home.fill("#dash-search", topic)
+    home.locator(f".dash-list .set-row[data-set='{kept['set']}']").wait_for()
+    assert row.count() == 0, "it stays deleted"
+    assert home.errors == []
+
+
 def test_the_new_form_picks_from_what_exists_and_hides_extras_until_asked(server, home):
     made = make_set(server, "Picked set")
     home.reload()

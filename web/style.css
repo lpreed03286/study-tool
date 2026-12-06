@@ -334,6 +334,13 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 .set-row .status { text-align: right; font-variant-numeric: tabular-nums; }
 .set-row.pending { border-style: dashed; }
 .set-row.stopped { border-color: var(--bad); }
+/* Select mode on the dashboard: rows tick instead of opening. */
+.set-row.picking { cursor: pointer; align-items: center; }
+.set-row.picking .pick { margin: 0; width: 18px; height: 18px; flex: none; pointer-events: none; }
+.set-row.unpickable { opacity: 0.55; cursor: not-allowed; }
+.pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px;
+  background: var(--soft); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.pick-bar .spacer { flex: 1; }
 
 #new-dialog, #library-dialog { width: min(560px, calc(100vw - 32px)); max-width: none; }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
