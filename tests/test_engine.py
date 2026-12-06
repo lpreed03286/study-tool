@@ -569,6 +569,16 @@ def test_a_question_left_unanswered_by_a_restart_says_so(world, tmp_path):
     assert entry["state"] == "failed" and "restarted" in entry["error"]
 
 
+def test_a_document_lists_its_textbook_sections_on_the_dashboard(world):
+    engine, _ = world
+    made = engine.create_doc({"kind": "equation_sheet", "title": "Sheet", "subject": "MAE 692", "source": "memory",
+                              "textbook": {**BOOK, "sections": [{"section": "2.5"}, {"section": "2.10, 4.3"}, {"section": "2.5"}]},
+                              "blocks": QUESTION_GUIDE})
+    assert made["created"], made
+    [doc] = [d for d in engine.home_view()["docs"] if d["id"] == made["doc"]]
+    assert doc["sections"] == ["2.5", "2.10", "4.3"], "split and listed once each"
+
+
 def test_deleting_from_the_dashboard_removes_sets_and_docs_with_what_they_saved(world, tmp_path):
     engine, _ = world
     set_id, doc = make_set(engine), make_guide(engine)

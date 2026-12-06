@@ -1241,7 +1241,8 @@ function setRow(set) {
 }
 
 function docRow(doc) {
-  const details = [doc.subject, bookName(doc.textbook)].filter(Boolean).join(" \u00b7 ");
+  const details = [doc.subject, bookName(doc.textbook), itemSections(doc).length && `Sections ${itemSections(doc).join(", ")}`]
+    .filter(Boolean).join(" \u00b7 ");
   return el("a", { class: "set-row", href: `?${new URLSearchParams({ token: TOKEN, doc: doc.id })}`, "data-doc": doc.id },
     el("div", { class: "info" },
       el("span", { class: "name", text: doc.title }),
@@ -1682,9 +1683,9 @@ function fillSections() {
   const book = bookValue().name;
   const box = $("new-section-choices");
   const seen = new Set();
-  for (const set of library.sets || []) {
-    if (!(topic && topicKey(set.topic) === topic) && !(book && set.textbook && set.textbook.name === book)) continue;
-    for (const section of set.sections || []) seen.add(String(section));
+  for (const item of [...(library.sets || []), ...(library.docs || [])]) {
+    if (!(topic && topicKey(item.topic) === topic) && !(book && item.textbook && item.textbook.name === book)) continue;
+    for (const section of itemSections(item)) seen.add(String(section));
   }
   const sections = [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   box.replaceChildren(...sections.map((section) => el("label", {},

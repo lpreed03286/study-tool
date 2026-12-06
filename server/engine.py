@@ -552,10 +552,13 @@ class Engine:
         docs = []
         for path in (self.data / "docs").glob("*.json"):
             doc = read_json(path, None)
+            book = doc.get("textbook") or {}
             docs.append({"id": doc["id"], "kind": doc["kind"], "title": doc["title"], "subject": doc.get("subject", ""),
-                         "topic": doc.get("topic") or doc.get("subject") or (doc.get("textbook") or {}).get("name", ""),
+                         "topic": doc.get("topic") or doc.get("subject") or book.get("name", ""),
                          "area": doc.get("area", ""), "course": (doc.get("course") or {}).get("id", ""),
-                         "textbook": doc.get("textbook") or {}, "created_at": doc["created_at"]})
+                         "sections": list(dict.fromkeys(s for entry in book.get("sections") or []
+                                                        for s in split_sections(entry.get("section")))),
+                         "textbook": book, "created_at": doc["created_at"]})
         courses = [{**self.courses.summary(c), "topic": c["title"], "area": c["intake"].get("area", "")} for c in self.courses.all()]
         files = self.library_view()["files"]
         for item in [*sets, *docs, *courses]:
