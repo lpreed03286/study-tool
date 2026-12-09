@@ -241,8 +241,12 @@ function renderHeader(view) {
   if (problem && !exam && !problem.unverified && !problem.skipped) {
     $("fade").value = problem.fade;
     $("fade-value").textContent = `${problem.fade}%`;
-    $("fade-count").textContent = `${problem.prefill_count} of ${problem.total} steps start filled in`;
+    $("fade-count").textContent = problem.final_only ? "" : `${problem.prefill_count} of ${problem.total} steps start filled in`;
+    $("answer-mode").value = problem.final_only ? "final" : "steps";
+    // Pre-filling hands out early steps, which final-answer mode doesn't ask for.
+    $("fade").disabled = Boolean(problem.final_only);
   }
+  $("answer-mode-label").hidden = !(problem && problem.final_available);
   manageTimer(exam);
 }
 
@@ -276,6 +280,10 @@ function renderMain(view) {
     parts.push(el("div", { class: "feedback incorrect", text: "This problem's saved answer key doesn't match what was verified, so it won't be shown or graded. Ask Claude to regenerate it." }));
     main.replaceChildren(...parts);
     return;
+  }
+  if (problem.final_only && !problem.complete && !view.exam) {
+    parts.push(el("p", { class: "muted", "data-final-only": "true",
+      text: "Final answer only: work it out on paper and enter just the answer. The worked solution appears when you're done. To check your work along the way, switch Answer back to Step by step." }));
   }
   for (const step of problem.steps) parts.push(stepCard(step, problem));
   if (view.exam) {
@@ -389,7 +397,8 @@ function stepCard(step, problem) {
   }
   if (step.status === "correct") return correctCard(step);
   if (step.status === "exam") return examCard(step, problem);
-  if (problem.approach && recall(approachKey(step)) !== "shown") return approachCard(step, problem);
+  // A final answer has to say what's being asked for, so approach mode's hidden instructions don't apply.
+  if (problem.approach && !problem.final_only && recall(approachKey(step)) !== "shown") return approachCard(step, problem);
   return openCard(step, problem);
 }
 
@@ -793,6 +802,7 @@ function solutionCard(problem) {
   if (methodSources && problem.method !== CONCEPT_METHOD) card.append(el("div", { class: "solution-method" }, el("h4", { text: "About this method" }), methodSources));
   const verified = problem.verified || {};
   if (problem.solution.some((row) => row.status === "skipped")) card.append(el("p", { class: "muted", text: "Includes the parts you skipped." }));
+  if (problem.solution.some((row) => row.status === "not_needed")) card.append(el("p", { class: "muted", text: "Includes the steps you didn't have to enter in final-answer mode." }));
   const routes = [
     verified.residual && `substitution into the ODE ${verified.residual}`,
     verified.checkodesol && `checkodesol ${verified.checkodesol}`,
@@ -1182,6 +1192,11 @@ function setupControls() {
     $("fade-value").textContent = `${event.target.value}%`;
     clearTimeout(fadeTimer);
     fadeTimer = setTimeout(() => run({ action: "fade", fade: Number(event.target.value) }), 80);
+  });
+
+  $("answer-mode").addEventListener("change", async (event) => {
+    await saveVisibleDrafts();
+    run({ action: "final_only", on: event.target.value === "final" });
   });
 
   $("exam-toggle").addEventListener("change", (event) => {

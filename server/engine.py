@@ -38,6 +38,9 @@ QUIZ_STYLES = ("mixed", "multiple_choice", "short_answer")
 # The kinds of questions the New form offers. A worksheet adds its step-by-step problems and concept questions.
 ITEM_TYPES = ("multiple_choice", "true_false", "short_answer", "numeric")
 WORKSHEET_TYPES = ("steps", "concept", *ITEM_TYPES)
+# What a final answer is made of: the solution, plus a system's classification.
+ANSWER_TYPES = {"general_solution", "system_general_solution", "apply_initial_condition",
+                "series_solution", "series_second_solution", "critical_point_type", "stability"}
 # What a quiz asked for by style, from before there were types to choose.
 STYLE_TYPES = {"mixed": ["multiple_choice", "short_answer"], "multiple_choice": ["multiple_choice"], "short_answer": ["short_answer"]}
 COURSE_ASK_KINDS = {"next_section", "retry_check", "edit_syllabus", "change_plan"}
@@ -1009,7 +1012,7 @@ class Engine:
                 return None
             for step, status in zip(problem["plan"]["steps"], statuses):
                 record = self._step_state(state, step)
-                items.append(self._item(problem, step, correct=status == "correct", skipped=status == "skipped",
+                items.append(self._item(problem, step, correct=status == "correct", skipped=status in ("skipped", "not_needed"),
                                         hinted=1 <= record["hint_level"] <= 2,
                                         answer_shown=record["hint_level"] >= 3 or status == "prefilled",
                                         judged_by_claude=bool(step["check"].get("concept") or (record["own"] or {}).get("state") == "valid")))
@@ -1297,10 +1300,22 @@ class Engine:
     def _resolve_fade(self, progress: dict, state: dict) -> float:
         return state["fade"] if state["fade"] is not None else progress.get("fade", 0)
 
+    @staticmethod
+    def _answer_step_ids(problem: dict) -> set[str]:
+        """The steps that make up the final answer, or none if the problem has no separate answer."""
+        steps = problem["plan"]["steps"]
+        ids = {s["id"] for s in steps if s["type"] in ANSWER_TYPES}
+        if any(s["type"] == "apply_initial_condition" for s in steps):
+            # With initial conditions, the general solution is only a step on the way.
+            ids -= {s["id"] for s in steps if s["type"] in ("general_solution", "system_general_solution")}
+        return ids if len(ids) < len(steps) else set()
+
     def _status_list(self, problem: dict, state: dict, fade: float) -> list[str]:
-        """correct, skipped, prefilled, or unresolved for each step, in order."""
+        """correct, skipped, not_needed, prefilled, or unresolved for each step, in order.
+        In final-answer mode, a step that isn't part of the answer is not_needed."""
         steps = problem["plan"]["steps"]
         prefilled = self._prefill_count(steps, fade)
+        answers = self._answer_step_ids(problem) if state.get("final_only") else set()
         out = []
         for index, step in enumerate(steps):
             record = self._step_state(state, step)
@@ -1308,6 +1323,8 @@ class Engine:
                 out.append("correct")
             elif record.get("skipped"):
                 out.append("skipped")
+            elif answers and step["id"] not in answers:
+                out.append("not_needed")
             elif index < prefilled:
                 out.append("prefilled")
             else:
@@ -1435,6 +1452,20 @@ class Engine:
             if current is None or current["id"] != step_id:
                 raise UserError("That step isn't the one open right now.")
             self._step_state(state, step)["skipped"] = True
+            self.save_progress(set_id, progress)
+        self._course_progress(set_id)
+        return self.view(set_id, problem_id)
+
+    def set_final_only(self, set_id: str, problem_id: str, on: bool) -> dict:
+        """Answer only the final answer, or go step by step. Work already done is kept either way."""
+        with self.lock:
+            worksheet = self.load_set(set_id)
+            progress = self.load_progress(set_id)
+            self._refuse_during_exam(progress)
+            problem, _ = self._find(worksheet, problem_id)
+            if on and not self._answer_step_ids(problem):
+                raise UserError("This problem has no separate final answer, so it's answered step by step.")
+            self._problem_state(progress, problem)["final_only"] = bool(on)
             self.save_progress(set_id, progress)
         self._course_progress(set_id)
         return self.view(set_id, problem_id)
@@ -1824,7 +1855,7 @@ class Engine:
         state = self._problem_state(progress, problem)
         statuses = self._status_list(problem, state, self._resolve_fade(progress, state))
         done = sum(s in ("correct", "prefilled") for s in statuses)
-        return {**tab, "done": done, "total": len(steps) - statuses.count("skipped"),
+        return {**tab, "done": done, "total": len(steps) - statuses.count("skipped") - statuses.count("not_needed"),
                 "complete": "unresolved" not in statuses}
 
     def _book_notes(self, worksheet: dict, problem: dict) -> dict:
@@ -1851,11 +1882,14 @@ class Engine:
         for step, status in zip(steps, statuses):
             if status == "unresolved" and shown_open:
                 break
+            if status == "not_needed":
+                continue
             out.append(self._step_view(worksheet, problem, step, status, self._step_state(state, step)))
             if status == "unresolved":
                 shown_open = True
         complete = all(s != "unresolved" for s in statuses)
-        view = {**base, "steps": out, "total": len(steps), "fade": fade,
+        view = {**base, "steps": out, "total": len(steps) - statuses.count("not_needed"), "fade": fade,
+                "final_only": bool(state.get("final_only")), "final_available": bool(self._answer_step_ids(problem)),
                 "prefill_count": self._prefill_count(steps, fade), "complete": complete,
                 "book": self._book_notes(worksheet, problem), "verified": problem["plan"]["verified"],
                 "walkthrough": state.get("walkthrough", ""), "walkthrough_error": state.get("walkthrough_error", ""),

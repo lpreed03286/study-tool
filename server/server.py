@@ -257,6 +257,8 @@ class App:
             return {"view": engine.unskip_problem(set_id, problem)}
         if action == "fade":
             return {"view": engine.set_fade(set_id, problem, body.get("fade", 0))}
+        if action == "final_only":
+            return {"view": engine.set_final_only(set_id, problem, bool(body.get("on")))}
         if action == "tab":
             return {"view": engine.set_active(set_id, problem)}
         if action == "draft":

@@ -257,6 +257,39 @@ def test_fading_slider_applies_live_and_never_overwrites_work(world):
     assert "solution" in view["problem"]
 
 
+def test_final_answer_mode_asks_only_for_the_answer_and_keeps_work(world):
+    engine, _ = world
+    set_id = make_set(engine)
+    engine.submit(set_id, "p2", "standard", "y'+2y=e^{x}")
+    view = engine.set_final_only(set_id, "p2", True)
+    problem = view["problem"]
+    assert problem["final_only"] and problem["final_available"]
+    # With initial conditions, only the IVP answer is asked for; earned work stays shown.
+    assert [(s["id"], s["status"]) for s in problem["steps"]] == [("standard", "correct"), ("ivp", "unresolved")]
+    assert problem["total"] == 2
+    tab = next(t for t in view["tabs"] if t["id"] == "p2")
+    assert (tab["done"], tab["total"]) == (1, 2)
+    view = engine.submit(set_id, "p2", "ivp", FO_ANSWERS["ivp"])
+    assert view["problem"]["complete"]
+    statuses = [row["status"] for row in view["problem"]["solution"]]
+    assert len(statuses) == len(FO_ANSWERS) and "not_needed" in statuses
+    # Back to step by step: the skipped-over steps reopen, and the answer stays correct.
+    view = engine.set_final_only(set_id, "p2", False)
+    assert not view["problem"]["complete"]
+    assert open_step(view)["id"] == "identify"
+
+
+def test_final_answer_mode_is_refused_without_a_separate_answer(world):
+    engine, _ = world
+    set_id = make_set(engine, problems=(UC, FO, {"statement": r"\text{Concept check}", "method": "concept_questions",
+                                                 "section": "2.7", "topic": "Nonhomogeneous ODEs", "questions": [
+        {"question": "Why find $y_h$ first?", "answer": "To spot the Modification Rule.", "nudge": "n",
+         "method_hint": "m", "own_words": True}]}))
+    assert not engine.view(set_id, "p3")["problem"]["final_available"]
+    with pytest.raises(UserError):
+        engine.set_final_only(set_id, "p3", True)
+
+
 def test_each_tab_keeps_its_own_progress_and_all_survives_restart(world, tmp_path, workers):
     engine, claude = world
     set_id = make_set(engine)
