@@ -92,7 +92,7 @@ def expanded(expr: sp.Expr) -> sp.Expr:
 
 
 def tex(expr) -> str:
-    return sp.latex(expr)
+    return sp.latex(expr, inv_trig_style="full")
 
 
 def terms_tex(terms: list[sp.Expr]) -> str:
@@ -192,7 +192,7 @@ def char_steps(ode: ODE, coefficients, r_name: str, notation: dict) -> tuple[lis
             roots_answer,
             {"kind": "roots", "key": [dump(v) for v in root_list]},
             "Factor, or use the quadratic formula. Complex roots come in conjugate pairs.",
-            f"For $a{r_tex}^2 + b{r_tex} + c = 0$, ${r_tex} = \\frac{{-b \\pm \\sqrt{{b^2 - 4ac}}}}{{2a}}$.",
+            f"For ${r_tex}^2 + a{r_tex} + b = 0$, ${r_tex} = \\frac{{-a \\pm \\sqrt{{a^2 - 4b}}}}{{2}}$.",
         ),
         make_step(
             "y_h", "homogeneous_solution", "Homogeneous solution $y_h$",
@@ -201,8 +201,8 @@ def char_steps(ode: ODE, coefficients, r_name: str, notation: dict) -> tuple[lis
             {"kind": "general_solution", "ode": dump(h_residual), "order": ode.order,
              "x": str(ode.x), "aliases": ["y_h", "y"], "domain": ode.domain},
             "The form depends on whether the roots are real and distinct, repeated, or complex.",
-            f"Distinct: $e^{{r{ode.x}}}$ for each. Repeated: multiply by ${ode.x}$. "
-            f"Complex $a \\pm bi$: $e^{{a{ode.x}}}(c_1 \\cos b{ode.x} + c_2 \\sin b{ode.x})$.",
+            f"Distinct: $e^{{{r_tex} {ode.x}}}$ for each. Repeated: multiply by ${ode.x}$. "
+            f"Complex $\\alpha \\pm i\\omega$: $e^{{\\alpha {ode.x}}}(c_1 \\cos \\omega {ode.x} + c_2 \\sin \\omega {ode.x})$.",
         ),
     ]
     return steps, roots, y_h
@@ -733,7 +733,7 @@ def build_exact(spec: dict, notation: dict) -> dict:
         raise NotApplicable("an integral in this method has no closed form")
     potential = inner + k
     slope = sp.simplify(-M / N)
-    c_name = notation.get("constant", "C")
+    c_name = notation.get("constant", "c")
     C = sp.Symbol(c_name)
     residual = M + N * dy(1)
     ode = ODE(spec["statement"], x, residual, 1, [], "positive")
@@ -760,14 +760,14 @@ def build_exact(spec: dict, notation: dict) -> dict:
             tex(inner),
             {"kind": "antiderivative", "integrand": dump(M), "var": "x", "parameters": ["y"], "domain": ode.domain},
             "Treat $y$ as a constant.",
-            "$F = \\int M\\,dx + k(y)$.",
+            "$u = \\int M\\,dx + k(y)$.",
         ),
         make_step(
             "k_prime", "potential_integration", "Find $k'(y)$",
-            "Differentiate your $F$ with respect to $y$ and set it equal to $N$. What is $k'(y)$?",
+            "Differentiate your $u$ with respect to $y$ and set it equal to $N$. What is $k'(y)$?",
             f"k' = {tex(k_prime)}",
             expr_check(k_prime, aliases=["k'"], domain=ode.domain),
-            "$F_y$ must equal $N$.",
+            "$u_y$ must equal $N$.",
             "$k'(y) = N - \\frac{\\partial}{\\partial y} \\int M\\,dx$.",
         ),
         make_step(
@@ -776,15 +776,15 @@ def build_exact(spec: dict, notation: dict) -> dict:
             f"k = {tex(k)}",
             {"kind": "antiderivative", "integrand": dump(k_prime), "var": "y", "aliases": ["k"], "domain": ode.domain},
             "It depends only on $y$.",
-            "The arbitrary constant appears at the very end, in $F(x,y) = C$.",
+            "The arbitrary constant appears at the very end, in $u(x, y) = c$.",
         ),
         make_step(
             "general", "general_solution", "General solution",
-            "Write the general solution in the form $F(x, y) = C$.",
+            "Write the general solution in the form $u(x, y) = c$.",
             f"{tex(potential)} = {c_name}",
             {"kind": "implicit_solution", "slope": dump(slope), "x": "x", "domain": ode.domain},
             "Put $\\int M\\,dx$ and $k(y)$ together.",
-            "$F(x, y) = C$ is the answer, no need to solve for $y$.",
+            "$u(x, y) = c$ is the answer, no need to solve for $y$.",
         ),
     ]
     return plan("exact", ode, steps, None, None, potential - C, slope)

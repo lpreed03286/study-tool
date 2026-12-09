@@ -55,10 +55,10 @@ def build_bernoulli(spec: dict, notation: dict) -> dict:
     p, g, a = _bernoulli_parts(ode)
     if ode.ics and a != 2:
         raise NotApplicable("initial conditions are handled for a = 2, where y comes out explicitly")
-    P, R = sp.simplify((1 - a) * p), sp.simplify((1 - a) * g)
+    P, G = sp.simplify((1 - a) * p), sp.simplify((1 - a) * g)
     exponent = sp.integrate(P, x)
     mu = sp.simplify(sp.exp(exponent))
-    integral = sp.integrate(sp.simplify(mu * R), x)
+    integral = sp.integrate(sp.simplify(mu * G), x)
     if exponent.has(sp.Integral) or integral.has(sp.Integral):
         raise NotApplicable("an integral in this method has no closed form")
     if any(e.has(sp.log) or e.has(1 / x) for e in (p, g, mu)):
@@ -66,7 +66,7 @@ def build_bernoulli(spec: dict, notation: dict) -> dict:
     c_name = notation.get("constant", "c")
     C = sp.Symbol(c_name)
     u_general = sp.simplify((integral + C) / mu)
-    u_residual = dy(1) + P * dy(0) - R
+    u_residual = dy(1) + P * dy(0) - G
     mu_tex = notation.get("mu", r"\mu")
     steps = [
         make_step(
@@ -79,9 +79,9 @@ def build_bernoulli(spec: dict, notation: dict) -> dict:
         ),
         make_step(
             "reduce", "bernoulli_reduction", "Reduce to a linear ODE",
-            f"Set $u = y^{{1-a}} = y^{{{tex(1 - a)}}}$. Then $u' + P({x})\\,u = R({x})$. Give $P$ and $R$ as $P = \\dots,\\ R = \\dots$",
-            f"P = {tex(P)},\\ R = {tex(R)}",
-            {"kind": "assignments", "key": {"P": dump(P), "R": dump(R)}, "domain": ode.domain},
+            f"Set $u = y^{{1-a}} = y^{{{tex(1 - a)}}}$. Then $u' + P({x})\\,u = G({x})$. Give $P$ and $G$ as $P = \\dots,\\ G = \\dots$",
+            f"P = {tex(P)},\\ G = {tex(G)}",
+            {"kind": "assignments", "key": {"P": dump(P), "G": dump(G)}, "domain": ode.domain},
             "Differentiate $u = y^{1-a}$ and use the ODE to replace $y'$.",
             "$u' = (1-a)y^{-a}y'$, which gives $u' + (1-a)p\\,u = (1-a)g$.",
         ),
@@ -101,7 +101,7 @@ def build_bernoulli(spec: dict, notation: dict) -> dict:
             {"kind": "general_solution", "ode": dump(u_residual), "order": 1, "x": str(x), "aliases": ["u", "y"],
              "domain": ode.domain},
             f"Multiply by ${mu_tex}$, integrate, then divide by ${mu_tex}$.",
-            f"$u = \\frac{{1}}{{{mu_tex}}}\\left(\\int {mu_tex} R\\,d{x} + {c_name}\\right)$.",
+            f"$u = \\frac{{1}}{{{mu_tex}}}\\left(\\int {mu_tex} G\\,d{x} + {c_name}\\right)$.",
         ),
     ]
     if a == 2:
@@ -187,6 +187,35 @@ def _recursion_tex(lead, others, n, name: str = "a") -> str:
     return f"{name}_n = -\\frac{{{top}}}{{{tex(sp.factor(lead))}}}"
 
 
+def shifted_sum_tex(lead, others, n, s: int, r=0, name: str = "a", rhs: str = "0") -> str:
+    """The substituted ODE as one sum over x^(n + r), re-indexed from the coefficient of x^(n + r + s)."""
+    def index(offset):
+        return f"{name}_n" if offset == 0 else f"{name}_{{n{'+' if offset > 0 else '-'}{abs(offset)}}}"
+    def term(c, offset):
+        c = sp.factor(c.subs(n, n - s))
+        if c == 1:
+            return index(offset)
+        if c == -1:
+            return f"-{index(offset)}"
+        return (f"\\left({tex(c)}\\right)" if c.is_Add else tex(c)) + index(offset)
+    inside = " + ".join([term(lead, -s)] + [term(c, -s - d) for d, c in others.items()]).replace("+ -", "- ")
+    power = tex(n + r)
+    return f"\\sum_{{n=0}}^{{\\infty}} \\left[{inside}\\right]x^{{{power}}} = {rhs}"
+
+
+def shift_step(step_id: str, label: str, substitute: str, power: str, answer: str) -> dict:
+    return text_step(
+        step_id, "series_index_shift", label,
+        f"Substitute {substitute} into the ODE and shift indices so every sum shows ${power}$. Write the ODE as one sum "
+        f"$\\sum [\\;\\dots\\;]\\,{power}$ equal to the right side. Just the combined sum here; the recursion is the next part.",
+        f"${answer}$, where any coefficient with a negative index is $0$. The sum starts at $n = 0$: starting it later drops "
+        "the lowest powers, which is right only if those terms are written out separately. Writing the first terms separately, or using a "
+        "different letter for the index, is also right.",
+        [], "Multiply each power of $x$ in the coefficients into its sum first, then shift each index so the powers match.",
+        "If a sum shows $x^{n-2}$, replace $n$ by $n+2$ (and its starting value) to make it show $x^n$.",
+    )
+
+
 def series_plan(method_id: str, ode: ODE, steps: list[dict], solutions: list[dict]) -> dict:
     return {"kind": "series", "method": method_id, "x": str(ode.x), "order": ode.order, "residual": dump(ode.residual),
             "domain": ode.domain, "ics": [], "steps": steps, "general": None, "ivp": None,
@@ -210,14 +239,15 @@ def build_power_series(spec: dict, notation: dict) -> dict:
     series = sp.expand(sum(values[k] * x**k for k in range(SERIES_TERMS + 1)))
     wanted = {f"a_{k}": dump(values[k]) for k in range(2, SERIES_TERMS + 1)}
     steps = [
+        shift_step("shift", "Shift to one power of $x$", "$y = \\sum_{n=0}^{\\infty} a_n x^n$, $y'$ and $y''$", "x^n",
+                   shifted_sum_tex(lead, others, n, shift)),
         text_step(
             "recursion", "series_recursion", "The recursion",
-            "Substitute $y = \\sum_{n=0}^{\\infty} a_n x^n$, shift indices so every sum has the same power of $x$, and write the "
-            "recursion that gives each coefficient from earlier ones. Any equivalent indexing is fine.",
-            f"With $y = \\sum a_n x^n$, the coefficient of each power of $x$ gives, for $n \\ge 2$: ${_recursion_tex(lead, others, n)}$. "
+            "Set the bracket (the coefficient of each power of $x$) to zero and solve for the highest-index coefficient.",
+            f"For $n \\ge 2$: ${_recursion_tex(lead, others, n)}$. "
             "An equivalent form such as $a_{s+2}$ in terms of $a_{s+1}, a_s$ (index shifted by 2) is also right.",
-            [], "Write $y'$ and $y''$ as sums too, then make every power $x^n$ by shifting the summation index.",
-            "Collect the coefficient of one power of $x$ and set it to zero; solve for the highest-index coefficient.",
+            [], "Each coefficient of the sum has to be zero on its own.",
+            "Move every lower-index term to the other side and divide by the factor in front of the highest-index one.",
         ),
         make_step(
             "coefficients", "series_coefficients", "The first coefficients",
@@ -230,9 +260,9 @@ def build_power_series(spec: dict, notation: dict) -> dict:
         ),
         make_step(
             "series", "series_solution", "The series solution",
-            f"Write $y$ through the $x^{SERIES_TERMS}$ term, in terms of $a_0$ and $a_1$.",
+            f"Write $y$ through the $x^{SERIES_TERMS}$ term, in terms of $a_0$ and $a_1$, ending with $+ \\dots$ since the series keeps going.",
             f"y = {tex(sp.collect(series, [a[0], a[1]]))}",
-            expr_check(series, aliases=["y"]),
+            expr_check(series, aliases=["y"], truncated=True),
             "Substitute your coefficients into $a_0 + a_1 x + a_2 x^2 + \\dots$",
             "Grouping it as $a_0(\\dots) + a_1(\\dots)$ shows the two basis solutions.",
         ),
@@ -311,13 +341,17 @@ def build_frobenius(spec: dict, notation: dict) -> dict:
         values = _coefficients(lead, others, n, 1, FROBENIUS_TERMS, {0: names[0]})
         series = sum(values[k] * x ** (k + root) for k in range(FROBENIUS_TERMS + 1))
         root_tex = f"r_{label} = {tex(root)}"
+        power = f"x^{{{tex(n + root)}}}"
         steps += [
+            shift_step(f"shift{label}", f"Shift to one power of $x$ for ${root_tex}$",
+                       f"$y = \\sum {letter}_n {power}$ (that is, $r = {tex(root)}$), $y'$ and $y''$", power,
+                       shifted_sum_tex(lead, others, n, shift, root, letter)),
             text_step(
                 f"recursion{label}", "series_recursion", f"Recursion for ${root_tex}$",
-                f"With ${root_tex}$, substitute $y = \\sum {letter}_n x^{{n + r}}$ and write the recursion for ${letter}_n$.",
+                f"Set the bracket to zero and solve for ${letter}_n$.",
                 f"For ${root_tex}$ and $n \\ge 1$: ${_recursion_tex(lead, others, n, letter)}$. An equivalent indexing is also right.",
-                [], "Collect the coefficient of one power $x^{n+r}$ and set it to zero.",
-                f"Solve that coefficient equation for ${letter}_n$, with $r$ replaced by ${tex(root)}$.",
+                [], "Each coefficient of the sum has to be zero on its own.",
+                f"Move the lower-index terms to the other side and divide by the factor in front of ${letter}_n$.",
             ),
             make_step(
                 f"coefficients{label}", "series_coefficients", f"Coefficients for ${root_tex}$",
@@ -330,9 +364,9 @@ def build_frobenius(spec: dict, notation: dict) -> dict:
             ),
             make_step(
                 f"solution{label}", "series_solution", f"Solution $y_{label}$",
-                f"Write $y_{label}$ through the $x^{{{tex(FROBENIUS_TERMS + root)}}}$ term, in terms of ${letter}_0$.",
+                f"Write $y_{label}$ through the $x^{{{tex(FROBENIUS_TERMS + root)}}}$ term, in terms of ${letter}_0$, ending with $+ \\dots$ if the series keeps going.",
                 f"y_{label} = {tex(sp.Mul(*[f for f in (names[0], x**root) if f != 1], sp.expand(series / (names[0] * x**root)), evaluate=False))}",
-                expr_check(series, aliases=[f"y_{label}", "y"], domain="positive"),
+                expr_check(series, aliases=[f"y_{label}", "y"], domain="positive", truncated=True),
                 f"$y_{label} = x^{{{tex(root)}}}({letter}_0 + {letter}_1 x + \\dots)$.",
                 "Multiply the power of $x$ into each term, or leave it factored out.",
             ),
@@ -366,7 +400,7 @@ METHODS = [
         "Recursion from y = sum a_n x^n, the first coefficients from a_0 and a_1, and the series through x^5.",
         "second-order linear homogeneous ODEs with polynomial (or rational) coefficients and an ordinary point at x = 0 (Kreyszig 5.1)",
         "about x = 0 only; homogeneous; no initial conditions; the recursion is judged by Claude against SymPy's",
-        ["series_recursion", "series_coefficients", "series_solution"],
+        ["series_index_shift", "series_recursion", "series_coefficients", "series_solution"],
         build_power_series,
         [{"statement": "y''+y=0"}, {"statement": "y''-xy=0"}, {"statement": "(1-x^2)y''-2xy'+2y=0"}],
     ),
@@ -378,7 +412,7 @@ METHODS = [
         "at x = 0 with rational indicial roots (Kreyszig 5.3)",
         "about x = 0 only; homogeneous; no initial conditions; Cases 2 and 3 ask for the form of y_2 rather than "
         "computing its logarithmic series",
-        ["regular_singular_point", "indicial_equation", "indicial_roots", "frobenius_case", "series_recursion",
+        ["regular_singular_point", "indicial_equation", "indicial_roots", "frobenius_case", "series_index_shift", "series_recursion",
          "series_coefficients", "series_solution", "series_second_solution"],
         build_frobenius,
         [{"statement": "2xy''+y'+y=0"}, {"statement": "x^2y''+xy'+(x^2-\\frac{1}{4})y=0"},

@@ -652,6 +652,8 @@ textarea { width: 100%; min-height: 110px; }
 .doc-equation_sheet :is(.katex, .doc-table td, .doc-table th) { white-space: nowrap; }
 /* A short line that only just wraps is kept on one line and set smaller (app.js fitLine). */
 .doc-equation_sheet .one-line { white-space: nowrap; overflow: hidden; }
+/* The shrink already makes it fit; clipping would also hide a list item's bullet. */
+.doc-equation_sheet li.one-line { overflow: visible; }
 .doc.hide-sources :is(.sources-row, .doc-sources, .doc-source) { display: none; }
 .sheet-sources-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font-size: 14px; }
 .sheet-sources-toggle input { width: auto; margin: 0; }

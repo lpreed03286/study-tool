@@ -256,8 +256,8 @@ def test_bernoulli_reduces_to_a_linear_ode_and_solves_the_ivp():
     plan = plan_for("bernoulli", "y'+y=y^2", ic=["y(0)=\\frac{1}{2}"])
     assert [s["id"] for s in plan["steps"]] == ["identify", "reduce", "mu", "u", "general", "ivp"]
     assert verdict(plan, "identify", "p = 1, g = 1, a = 2").status == CORRECT
-    assert verdict(plan, "reduce", "P = -1, R = -1").status == CORRECT
-    assert verdict(plan, "reduce", "P = 1, R = 1").status == INCORRECT
+    assert verdict(plan, "reduce", "P = -1, G = -1").status == CORRECT
+    assert verdict(plan, "reduce", "P = 1, G = 1").status == INCORRECT
     assert verdict(plan, "u", "u = 1 + Ke^{x}").status == CORRECT, "any constant name"
     assert verdict(plan, "general", "y = \\frac{1}{1 + Ce^{x}}").status == CORRECT
     assert verdict(plan, "ivp", "y = \\frac{1}{1+e^{x}}").status == CORRECT

@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 import sympy as sp
 
 from equiv import DIFFERENT, NUMERIC, PROVED, compare, evaluate, is_zero, numeric_rank, sample_points, time_limit
-from mathparse import ParseFailure, Parsed, has_decimal, normalise_string, parse_answer, parse_list, parse_vector
+from mathparse import ParseFailure, Parsed, tex, has_decimal, normalise_string, parse_answer, parse_list, parse_vector
 
 CORRECT, INCORRECT, RESTATE, UNPARSED = "correct", "incorrect", "restate", "unparsed"
 # Graded by plain comparison rather than SymPy, so decimals are expected, not refused.
@@ -130,12 +130,12 @@ def check_expr(spec, latex, rename):
     if spec.get("up_to_factor"):
         verdict = _proportional(student, key, domain)
         if verdict is not None:
-            return _correct(verdict, sp.latex(student))
+            return _correct(verdict, tex(student))
         raise _wrong("That isn't a constant multiple of the correct expression.",
                      describe_difference(student, key, domain))
     result = compare(student, key, domain)
     if result.equal:
-        return _correct(result, sp.latex(student))
+        return _correct(result, tex(student))
     raise _wrong("Not equivalent to the correct expression.", describe_difference(student, key, domain))
 
 
@@ -173,7 +173,7 @@ def check_equation(spec, latex, rename):
     verdict = _proportional(student, key, domain)
     if verdict is None:
         raise _wrong("That isn't an equivalent equation.", describe_difference(student, key, domain))
-    return _correct(verdict, f"{sp.latex(left)} = {sp.latex(right)}")
+    return _correct(verdict, f"{tex(left)} = {tex(right)}")
 
 
 def _check_standard_form(left, right, student, key, symbol, domain):
@@ -189,7 +189,7 @@ def _check_standard_form(left, right, student, key, symbol, domain):
                        "so divide through by it.")
     if {s for s in right.free_symbols if str(s).startswith("y")}:
         raise _restate("That's the same ODE, but standard form has every $y$ term on the left.")
-    return _correct(verdict, f"{sp.latex(left)} = {sp.latex(right)}")
+    return _correct(verdict, f"{tex(left)} = {tex(right)}")
 
 
 def check_assignments(spec, latex, rename):
@@ -217,7 +217,7 @@ def check_assignments(spec, latex, rename):
         facts = "; ".join(f"{n}: student {student[n]} vs correct {key[n]}" for n in wrong)
         raise _wrong(f"Not right: {', '.join(wrong)}.", facts)
     weakest = next((v for v in verdicts if v.verdict == NUMERIC), verdicts[0])
-    return _correct(weakest, ", ".join(f"{n} = {sp.latex(student[n])}" for n in key))
+    return _correct(weakest, ", ".join(f"{n} = {tex(student[n])}" for n in key))
 
 
 def _assignment_example(key: dict) -> str:
@@ -249,7 +249,7 @@ def check_roots(spec, latex, rename):
             raise _restate("Those values are right. A repeated root counts twice, so list it twice (for example -1, -1).")
         raise _wrong(f"You're missing a root: there should be {len(key)} counting multiplicity.",
                      f"student roots {student}; correct roots {key}")
-    return Result(CORRECT, "Correct.", "proved", readback=", ".join(sp.latex(v) for v in student))
+    return Result(CORRECT, "Correct.", "proved", readback=", ".join(tex(v) for v in student))
 
 
 def _substituted(residual: sp.Expr, y_expr: sp.Expr, x: sp.Symbol, order: int, name: str = "y") -> sp.Expr:
@@ -298,7 +298,7 @@ def check_general_solution(spec, latex, rename):
     if essential > order:
         raise _wrong("That has too many independent constants for this ODE.",
                      f"student has {essential} essential constants, needs {order}")
-    return _correct(verdict, f"y = {sp.latex(student)}")
+    return _correct(verdict, f"y = {tex(student)}")
 
 
 def check_particular_of(spec, latex, rename):
@@ -314,7 +314,7 @@ def check_particular_of(spec, latex, rename):
     if not verdict.equal:
         raise _wrong("Substituting that into the ODE doesn't give the right side.",
                      f"ODE residual after substitution: {describe_difference(leftover, sp.Integer(0), domain)}")
-    return _correct(verdict, sp.latex(student))
+    return _correct(verdict, tex(student))
 
 
 def _linear_basis(expr: sp.Expr, unknowns: list[sp.Symbol]) -> dict[sp.Symbol, sp.Expr]:
@@ -361,7 +361,7 @@ def check_trial_form(spec, latex, rename):
     rank_key = _span_rank(key_functions, x, domain)
     rank_both = _span_rank(student_functions + key_functions, x, domain)
     if resonant:
-        names = ", ".join(sp.latex(f) for f in resonant)
+        names = ", ".join(tex(f) for f in resonant)
         raise _wrong(f"${names}$ already solves the homogeneous equation, so it can't produce the right side. "
                      "Multiply by x (the modification rule).",
                      f"student trial contains homogeneous solutions {names}; correct trial {key}")
@@ -388,7 +388,7 @@ def check_trial_form(spec, latex, rename):
     moved = {a: b for a, b in mapping.items() if a != b}
     if moved:
         message += " From here on the worksheet accepts your coefficient names."
-    return Result(CORRECT, message, "proved", readback=sp.latex(student), rename=mapping)
+    return Result(CORRECT, message, "proved", readback=tex(student), rename=mapping)
 
 
 def _as_matrix(equations: list[sp.Expr], unknowns: list[sp.Symbol]) -> sp.Matrix:
@@ -424,7 +424,7 @@ def check_linear_system(spec, latex, rename):
         raise _wrong(f"Those equations are consistent, but you need {rank_key} independent equations "
                      f"and these give {rank_student}.",
                      f"student system {student}; correct system {key_equations}")
-    return Result(CORRECT, "Correct.", "proved", readback=", ".join(f"{sp.latex(e)} = 0" for e in student))
+    return Result(CORRECT, "Correct.", "proved", readback=", ".join(f"{tex(e)} = 0" for e in student))
 
 
 def check_integrating_factor(spec, latex, rename):
@@ -438,7 +438,7 @@ def check_integrating_factor(spec, latex, rename):
                        "any one integrating factor is enough.")
     verdict = is_zero(sp.diff(smooth(mu), x) - p * smooth(mu), domain)
     if verdict.equal and not is_zero(mu, domain).equal:
-        return _correct(verdict, sp.latex(mu))
+        return _correct(verdict, tex(mu))
     integral = sp.integrate(p, x)
     fact = f"student mu = {mu}; mu'/mu should equal p(x) = {p}; integral of p = {integral}"
     if compare(mu, integral, domain).equal:
@@ -466,7 +466,7 @@ def check_antiderivative(spec, latex, rename):
         derivative = sp.simplify(sp.diff(student, variable))
         raise _wrong("Differentiating your answer doesn't give back the integrand.",
                      f"derivative of student's answer = {derivative}; integrand = {integrand}")
-    return _correct(verdict, sp.latex(student))
+    return _correct(verdict, tex(student))
 
 
 def check_implicit_solution(spec, latex, rename):
@@ -497,7 +497,7 @@ def check_implicit_solution(spec, latex, rename):
     if not verdict.equal:
         raise _wrong("Differentiating that relation implicitly doesn't give back the ODE.",
                      f"F = {level}; dF/dx + dF/dy*f = {sp.simplify(sp.diff(level, x) + sp.diff(level, y) * slope)} should be 0")
-    return _correct(verdict, f"{sp.latex(left)} = {sp.latex(right)}")
+    return _correct(verdict, f"{tex(left)} = {tex(right)}")
 
 
 def _load_matrix(rows: list[list[str]]) -> sp.Matrix:
@@ -523,7 +523,7 @@ def check_eigenvector(spec, latex, rename):
     left, right = A * vector, lam * vector
     verdicts = [compare(a, b) for a, b in zip(left, right)]
     if all(v.equal for v in verdicts):
-        return _correct(next((v for v in verdicts if v.verdict == NUMERIC), verdicts[0]), sp.latex(list(vector)))
+        return _correct(next((v for v in verdicts if v.verdict == NUMERIC), verdicts[0]), tex(list(vector)))
     raise _wrong("That isn't an eigenvector for this eigenvalue: $Ax$ doesn't equal $\\lambda x$.",
                  f"student x = {list(vector)}; Ax = {list(left)}; lambda x = {list(right)}")
 
@@ -535,7 +535,7 @@ def check_generalized_vector(spec, latex, rename):
     produced = (A - lam * sp.eye(2)) * vector
     verdicts = [compare(a, b) for a, b in zip(produced, target)]
     if all(v.equal for v in verdicts):
-        return _correct(verdicts[0], sp.latex(list(vector)))
+        return _correct(verdicts[0], tex(list(vector)))
     raise _wrong("That doesn't solve $(A - \\lambda I)u = x$.",
                  f"student u = {list(vector)}; (A - lambda I)u = {list(produced)}; x = {list(target)}")
 
@@ -550,7 +550,7 @@ def check_matrix(spec, latex, rename):
              if not compare(a, b).equal]
     if wrong:
         raise _wrong(f"Check {'; '.join(wrong)}.", f"student {entries}; correct {key}")
-    return Result(CORRECT, "Correct.", "proved", readback=", ".join(sp.latex(e) for e in entries))
+    return Result(CORRECT, "Correct.", "proved", readback=", ".join(tex(e) for e in entries))
 
 
 def check_system_solution(spec, latex, rename):
@@ -583,7 +583,7 @@ def check_system_solution(spec, latex, rename):
         raise _wrong(f"It satisfies the system, but the general solution needs 2 independent constants. Yours has {essential}.",
                      f"student has {essential} essential constants, needs 2")
     return _correct(next((v for v in verdicts if v.verdict == NUMERIC), verdicts[0]),
-                    f"y_1 = {sp.latex(y[0])},\\ y_2 = {sp.latex(y[1])}")
+                    f"y_1 = {tex(y[0])},\\ y_2 = {tex(y[1])}")
 
 
 def _plain_choice(latex: str) -> str:
@@ -685,9 +685,15 @@ CHECKS = {
 }
 
 
+TRAILING_DOTS = re.compile(r"\s*\+\s*(\\[lc]?dots|\.\.\.)(?=\s*(\\right\s*[)\]]|[)\]}]|$))")
+
+
 def grade(spec: dict, latex: str, rename: dict | None = None, answer: str = "") -> Result:
     if not latex or not latex.strip():
         return Result(UNPARSED, "Enter an answer first.")
+    if spec.get("truncated"):
+        # A series written through some power honestly ends in + ..., which says nothing about the terms shown.
+        latex = TRAILING_DOTS.sub("", latex)
     if has_decimal(latex) and spec["kind"] not in EXACT_OUTSIDE_CAS:
         return Result(RESTATE, "Keep it exact: use a fraction like \\frac{1}{2}, not a decimal.",
                       diagnosis="student used a decimal")

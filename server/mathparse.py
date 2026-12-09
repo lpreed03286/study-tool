@@ -472,7 +472,7 @@ class Parsed:
 
     @property
     def readback(self) -> str:
-        return " = ".join(sp.latex(p) for p in self.parts)
+        return " = ".join(tex(p) for p in self.parts)
 
 
 def parse_answer(latex: str, allow_i: bool = False) -> Parsed:
@@ -541,4 +541,4 @@ def normalise_string(latex: str) -> str:
 
 
 def tex(expr: sp.Expr) -> str:
-    return sp.latex(expr)
+    return sp.latex(expr, inv_trig_style="full")
