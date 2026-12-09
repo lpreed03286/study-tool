@@ -2708,8 +2708,10 @@ function sourcesToggle() {
 // Nothing on an equation sheet scrolls: a wide equation or table is set smaller until it fits its column.
 function fitSheet() {
   const nodes = [...document.querySelectorAll(".doc-equation_sheet :is(.doc-equation .math, .table-scroll)")];
+  const lines = [...document.querySelectorAll(".doc-equation_sheet :is(.doc-body li, .doc-body > p, .doc-equation .name, .doc-equation .muted, .note-box)")];
   const over = (node) => node.scrollWidth > node.clientWidth + 1;
-  for (const node of nodes) node.style.fontSize = "";
+  for (const node of [...nodes, ...lines]) node.style.fontSize = "";
+  for (const node of lines) fitLine(node);
   // Shrinking one part can rebalance the columns under another, so the whole sheet is checked again.
   for (let round = 0; round < 3 && nodes.some(over); round += 1) {
     for (const node of nodes) {
@@ -2720,6 +2722,24 @@ function fitSheet() {
         node.style.fontSize = `${Math.floor(scale * 1000) / 10}%`;
       }
     }
+  }
+}
+
+// A line that would wrap by only a few words stays on one line, set smaller. Anything longer
+// is a real paragraph and wraps as usual; its math still never breaks (style.css).
+const SHORT_SPILL = 0.75;
+
+function fitLine(node) {
+  node.classList.add("one-line");
+  const ratio = node.clientWidth / node.scrollWidth;
+  if (ratio >= 1 || ratio < SHORT_SPILL) {
+    node.classList.remove("one-line");
+    return;
+  }
+  let scale = 1;
+  for (let pass = 0; pass < 8 && node.scrollWidth > node.clientWidth + 1; pass += 1) {
+    scale *= 0.98 * node.clientWidth / node.scrollWidth;
+    node.style.fontSize = `${Math.floor(scale * 1000) / 10}%`;
   }
 }
 
