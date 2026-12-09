@@ -184,6 +184,11 @@ const TOOLS: ToolDefinition[] = [
               method: { type: 'string' },
               section: { type: 'string' },
               topic: { type: 'string' },
+              context: { type: 'string', description: 'Optional sentence shown above the problem' },
+              approach: {
+                type: 'boolean',
+                description: "Hide each step's name and instructions until the student asks for them. See the make-set skill.",
+              },
               questions: {
                 type: 'array',
                 description: 'For concept_questions only. See the make-set skill. A course_items problem takes `items` instead: see the make-quiz skill.',

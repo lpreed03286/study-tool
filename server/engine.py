@@ -155,6 +155,8 @@ class Engine:
             "method": spec["method"], "topic": spec.get("topic", ""), "section": spec.get("section", ""),
             "context": spec.get("context", ""), "origin": origin, "plan": reply["plan"],
         }
+        if spec.get("approach"):
+            problem["approach"] = True
         problem["seal"] = seal(problem)
         return problem
 
@@ -1835,7 +1837,7 @@ class Engine:
     def _problem_view(self, worksheet: dict, problem: dict, progress: dict) -> dict:
         base = {"id": problem["id"], "statement": problem["statement"], "ic": problem["ic"],
                 "context": problem.get("context", ""), "topic": problem["topic"], "section": problem["section"], "method": problem["method"],
-                "origin": problem["origin"]}
+                "origin": problem["origin"], "approach": bool(problem.get("approach"))}
         if not problem["sealed"]:
             return {**base, "unverified": True, "steps": [], "total": 0}
         if self._is_skipped(progress, problem):

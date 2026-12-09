@@ -389,7 +389,47 @@ function stepCard(step, problem) {
   }
   if (step.status === "correct") return correctCard(step);
   if (step.status === "exam") return examCard(step, problem);
+  if (problem.approach && recall(approachKey(step)) !== "shown") return approachCard(step, problem);
   return openCard(step, problem);
+}
+
+// Approach mode: a step's name and instructions stay hidden until asked for, so the
+// student decides what comes next before being told.
+function approachKey(step) {
+  return `worksheet-approach/${state.setId}/${state.view.active}/${step.id}`;
+}
+
+function approachCard(step, problem) {
+  const number = problem.steps.indexOf(step) + 1;
+  const card = el("article", { class: "step open", "data-open-step": step.id, "data-approach": step.id },
+    el("h3", { text: `Step ${number} of ${problem.total}: what comes next?` }));
+  const show = el("button", { text: "Hint: show this step", "data-action": "show-step" });
+  show.addEventListener("click", () => {
+    remember(approachKey(step), "shown");
+    card.replaceWith(openCard(step, problem));
+  });
+  if (step.input && step.input !== "math") {
+    card.append(el("p", { class: "prompt", text: "Decide how you would continue from here, then show the step to answer it." }),
+      el("div", { class: "actions" }, show));
+    return card;
+  }
+  card.append(el("p", { class: "prompt", text: "Decide how you would continue from here, then work it out and enter the result. If you're not sure what this step is, show it." }));
+  const { field, preview } = mathField(step, step.draft, (latex) => queueDraft(step.id, latex));
+  field.dataset.open = "true";
+  card.append(field, preview);
+  const submit = el("button", { class: "primary", text: "Submit", "data-action": "submit" });
+  const send = () => run({ action: "submit", step: step.id, latex: field.value }, submit);
+  submit.addEventListener("click", send);
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      send();
+    }
+  });
+  card.append(el("div", { class: "actions" }, submit, show));
+  const feedback = feedbackBox(step);
+  if (feedback) card.append(feedback);
+  return card;
 }
 
 function stepTitle(step, word) {
