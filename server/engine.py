@@ -23,6 +23,7 @@ import prompts
 import sources
 from courses import INTENTIONS, CourseError, Courses
 from library import Library, LibraryError, class_label
+from stats import History
 from storage import read_json, write_json
 from topics import Topics, topic_key
 
@@ -86,6 +87,7 @@ class Engine:
         self.library = Library(self.data)
         self.courses = Courses(self.data)
         self.topics = Topics(self.data)
+        self.history = History(self.data)
         self.lock = threading.RLock()
         self.asks: dict[str, dict] = {}
         for folder in ("sets", "progress", "repertoire", "docs"):
@@ -1387,6 +1389,7 @@ class Engine:
                 record["correct"] = True
                 record["confidence"] = graded.get("confidence", "")
                 record["attempts"] += 1
+                self.history.add(set_id, problem_id, step_id, True, record["attempts"])
                 state.setdefault("rename", {}).update(graded.get("rename") or {})
             elif graded["status"] == "incorrect":
                 if record["attempts"] == 0:
@@ -1397,6 +1400,7 @@ class Engine:
                 else:
                     self._log_event(self._log_type(worksheet, step), "wrong")
                 record["attempts"] += 1
+                self.history.add(set_id, problem_id, step_id, False, record["attempts"])
                 record["wrong"] += 1
                 record["last_wrong"] = latex
                 record["diagnosis"] = graded.get("diagnosis", "")
@@ -1669,6 +1673,8 @@ class Engine:
             if not valid:
                 self._log_event(self._log_type(worksheet, step), "first_miss", {"set": meta["set"], "problem": meta["problem"],
                                                              "step": meta["step"], "answer": "own method", "at": time.time()})
+            if verdict["valid"] is not None:  # Claude being out of reach says nothing about the answer.
+                self.history.add(meta["set"], meta["problem"], meta["step"], valid, 1, exam=True)
             self._tally_exam(worksheet, exam)
         else:
             state = self._problem_state(progress, problem)
@@ -1682,6 +1688,7 @@ class Engine:
                 record["message"] = "Accepted."
                 record["status"] = "correct"
                 record["attempts"] += 1
+                self.history.add(meta["set"], meta["problem"], meta["step"], True, record["attempts"])
                 record["draft"] = record["own"]["result"]
                 state.setdefault("rename", {}).update(meta.get("rename") or {})
             elif verdict["valid"] is not None:
@@ -1691,6 +1698,7 @@ class Engine:
                 else:
                     self._log_event(self._log_type(worksheet, step), "wrong")
                 record["attempts"] += 1
+                self.history.add(meta["set"], meta["problem"], meta["step"], False, record["attempts"])
         self.save_progress(meta["set"], progress)
         self._course_progress(meta["set"])
 
@@ -1758,8 +1766,10 @@ class Engine:
                     row.update({"pending": True, "own": True, "work": own["work"]})
                     asks.append((problem, step, own, graded))
                 elif graded["status"] == "correct":
+                    self.history.add(set_id, problem["id"], step["id"], True, 1, exam=True)
                     self._log_event(self._log_type(worksheet, step), "first_attempt")
                 elif graded["status"] in ("incorrect", "blank"):
+                    self.history.add(set_id, problem["id"], step["id"], False, 1, exam=True)
                     self._log_event(self._log_type(worksheet, step), "first_miss", {
                         "set": set_id, "problem": problem["id"], "step": step["id"],
                         "answer": latex, "at": time.time(), "exam": True,

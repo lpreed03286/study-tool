@@ -20,6 +20,7 @@ const DOC_ID = params.get("doc");
 const topicKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const LIBRARY_PAGE = params.has("library");
 const HELP_PAGE = params.has("help");
+const STATISTICS_PAGE = params.has("statistics");
 const COURSE_ID = params.get("course");
 const COURSES_PAGE = params.has("courses");
 // An old link to the full list or one topic opens the dashboard with that topic chosen.
@@ -1138,10 +1139,11 @@ function toast(message) {
 }
 
 // Which tab each page sits under. A course is part of Courses, and the full list or one topic is part of the dashboard.
-const PAGE_TABS = { home: "dashboard", library: "library", courses: "dashboard", course: "dashboard", help: "help" };
+const PAGE_TABS = { home: "dashboard", library: "library", courses: "dashboard", course: "dashboard", statistics: "statistics", help: "help" };
 
 function setupTabs() {
-  const hrefs = { dashboard: homeAddress(), library: `?${new URLSearchParams({ token: TOKEN, library: "1" })}`, help: `?${new URLSearchParams({ token: TOKEN, help: "1" })}` };
+  const hrefs = { dashboard: homeAddress(), library: `?${new URLSearchParams({ token: TOKEN, library: "1" })}`,
+    statistics: statisticsAddress(), help: `?${new URLSearchParams({ token: TOKEN, help: "1" })}` };
   const current = PAGE_TABS[document.documentElement.dataset.page];
   for (const tab of document.querySelectorAll("#page-tabs a[data-tab]")) {
     if (!hrefs[tab.dataset.tab]) continue;
@@ -3106,6 +3108,10 @@ async function start() {
       startHelp();
       return;
     }
+    if (STATISTICS_PAGE) {
+      await startStatistics();
+      return;
+    }
     if (LIBRARY_PAGE) {
       await startLibrary();
       return;
@@ -3130,7 +3136,8 @@ async function start() {
       location.replace(homeAddress());
       return;
     }
-    await refresh();
+    // A question missed on the statistics page opens at its problem.
+    await refresh(params.get("problem"));
     pollExamPending();
     fillRepertoire();
   } catch (error) {

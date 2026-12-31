@@ -13,7 +13,7 @@
       try { theme = localStorage.getItem("worksheet-theme") || "dark"; } catch (e) {}
       document.documentElement.dataset.theme = theme;
       var query = new URLSearchParams(location.search);
-      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("course") ? "course" : query.has("courses") ? "courses" : "home";
+      document.documentElement.dataset.page = query.has("set") ? "worksheet" : query.has("doc") ? "doc" : query.has("library") ? "library" : query.has("help") ? "help" : query.has("statistics") ? "statistics" : query.has("course") ? "course" : query.has("courses") ? "courses" : "home";
     })();
     // First, so a failure in anything below is shown on the page, not silent.
     (function () {
@@ -57,7 +57,7 @@
         <nav id="page-tabs" aria-label="Pages">
           <a data-tab="dashboard" href="?">Dashboard</a>
           <a data-tab="library" href="?">Library</a>
-          <a data-tab="statistics" class="tab-soon" aria-disabled="true" title="Statistics are coming later">Statistics</a>
+          <a data-tab="statistics" href="?">Statistics</a>
           <a data-tab="help" href="?">Help</a>
         </nav>
         <a id="home-link" href="?">Dashboard</a>
@@ -346,6 +346,7 @@
 
   <div id="toast" role="status" hidden></div>
   <script src="help.js"></script>
+  <script src="statistics.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1725,8 +1725,52 @@ def test_the_home_page_is_the_dashboard_and_old_list_links_open_it(server, home)
     home.locator(".dashboard").wait_for()
     assert home.locator("#home-title").inner_text() == "Dashboard" and home.title() == "Study dashboard"
     assert home.locator("#page-tabs a").all_inner_texts() == ["Dashboard", "Library", "Statistics", "Help"]
-    soon = home.locator("#page-tabs [data-tab='statistics']")
-    assert soon.get_attribute("aria-disabled") == "true" and soon.get_attribute("href") is None, "a placeholder for now"
+
+
+def test_statistics_open_from_everything_to_a_class_to_a_topic_and_back_to_the_problem(page, server):
+    solve(page, "char_eq", "r^2", RIGHT, "+3r+2=0")
+    set_math(page, "5,6")
+    submit(page, "roots")
+    page.goto(f"{server.url}&statistics=1")
+    page.locator(".stats-class").first.wait_for()
+    assert page.locator("#page-tabs [aria-current='page']").inner_text() == "Statistics" and page.title() == "Statistics"
+    assert "token=" not in page.url and page.locator(".stats-week").count() == 1, "today's answers are dated"
+    page.locator(".stats-week").focus()
+
+    page.locator(".stats-class", has_text="Kreyszig").click()
+    topic = page.locator("#stats-groups [data-key='undetermined coefficients']")
+    topic.wait_for()
+    assert "section 2.7" in topic.inner_text()
+    topic.click()
+    miss = page.locator(".stats-miss").first
+    miss.wait_for()
+    assert page.locator(".stats-head h2").inner_text() == "Undetermined coefficients"
+    assert "You wrote" in miss.inner_text() and miss.locator(".katex-error").count() == 0
+    assert page.locator("main").evaluate("n => n.scrollWidth <= n.clientWidth + 1"), "nothing runs off the page"
+    page.screenshot(path=SHOTS / "41-statistics-topic.png", full_page=True)
+    miss.click()
+    page.wait_for_selector("math-field[data-open='true']")
+    assert "problem=p1" in page.url and open_id(page) == "roots"
+
+
+def test_statistics_filter_by_kind_and_keep_it_while_moving(page, server):
+    quiz = server.tool("create_set", title=f"Quiz {time.time_ns()}", textbook={"name": "Waves", "source": "memory"}, topic="Waves", problems=[
+        {"method": "course_items", "section": "Nodes", "topic": "Nodes", "statement": "\\text{Nodes}", "items": [
+            {"kind": "multiple_choice", "prompt": "What stays still?", "objective": "Nodes", "options": ["A node", "An antinode"], "correct": 0,
+             "nudge": "Think.", "method_hint": "It doesn't move.", "own_words": True}]}])
+    assert quiz["created"], quiz
+    step = server.post("/api/action", {"action": "tab", "set": quiz["set"], "problem": "p1"})["view"]["problem"]["steps"][0]["id"]
+    server.post("/api/action", {"action": "submit", "set": quiz["set"], "problem": "p1", "step": step, "latex": "choices: 1"})
+    solve(page, "char_eq", "r^2", RIGHT, "+3r+2=0")
+    page.goto(f"{server.url}&statistics=1")
+    page.locator(".stats-class", has_text="Waves").wait_for()
+    both = page.locator(".stats-class").count()
+    page.select_option("#stats-kind", "quiz")
+    page.wait_for_function("n => document.querySelectorAll('.stats-class').length < n", arg=both)
+    page.locator(".stats-class", has_text="Waves").click()
+    page.locator("#stats-groups [data-key='nodes']").click()
+    page.locator(".stats-miss").wait_for()
+    assert "kind=quiz" in page.url and "You wrote: An antinode" in page.locator(".stats-miss").inner_text()
 
 
 def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_and_tips(server, home):

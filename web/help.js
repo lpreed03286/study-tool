@@ -31,9 +31,21 @@ const HELP_GROUPS = [
           "To delete worksheets, quizzes and documents, press [[Select]], tick them (or [[Select all shown]] after filtering), then [[Delete]]. Their progress and saved questions go too, and it can't be undone. A course, and anything it made, is deleted from the course's own page; once the course is gone, the items it left in your list can be deleted here.",
           "A row saying Claude is making this turns into the finished item by itself, so there's no need to refresh.",
           "[[New]] at the top makes a worksheet or quiz, study guide, equation sheet or course. Courses are listed here with everything else.",
-          "The tabs at the top left switch between [[Dashboard]], [[Library]] and [[Help]] from any page. [[Statistics]] is a placeholder for later. Inside a worksheet, [[Dashboard]] takes you back.",
+          "The tabs at the top left switch between [[Dashboard]], [[Library]], [[Statistics]] and [[Help]] from any page. Inside a worksheet, [[Dashboard]] takes you back.",
           "The sun and moon button at the top right switches between light and dark colors on any page.",
           "[[Update]] checks for a newer version and installs it. Restart Claude Code and run /worksheet afterward to see what's new.",
+        ],
+      },
+      {
+        id: "statistics", title: "Statistics",
+        what: "How each thing you're studying is going. It opens on every class, then a class opens on its topics, and a topic on the kinds of problem inside it, the steps you slip on and the questions you missed.",
+        example: "Open [[Statistics]], click MAE 692, then Undetermined coefficients, to see which rule goes wrong and what you wrote.",
+        how: [
+          "An answer counts as right when you got it on the first try without seeing the answer. A nudge or method hint is fine. Skipped and pre-filled steps don't count.",
+          "Under 60% needs work and 75% or more is strong, once there are 5 answers. Before that it says there isn't enough yet.",
+          "Worksheets, quizzes, courses and exams count together. Use the Show menu to see one kind.",
+          "Each answer is saved with its date, so progress over time starts with the version that added this page. Earlier work counts everywhere else.",
+          "Exams count from this version on. Deleting a worksheet or quiz takes its answers out of the statistics.",
         ],
       },
       {

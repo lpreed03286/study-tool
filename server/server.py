@@ -35,6 +35,7 @@ from engine import Engine, UserError  # noqa: E402
 from library import MAX_FILE_BYTES, MAX_IMPORT_BYTES, LibraryError  # noqa: E402
 from palette import palette_css  # noqa: E402
 from storage import read_json, write_json  # noqa: E402
+import stats  # noqa: E402
 import system  # noqa: E402
 import updates  # noqa: E402
 
@@ -485,6 +486,8 @@ def make_handler(app: App):
                     return self._json(app.engine.course_view(query["id"]))
                 if url.path == "/api/methods":
                     return self._json(app.engine.list_methods())
+                if url.path == "/api/statistics":
+                    return self._json(stats.view(app.engine.data, query.get("class", ""), query.get("topic", ""), query.get("kind", "")))
                 if url.path == "/api/system":
                     return self._json(system.checkup())
             except (UserError, LibraryError, CourseError) as refusal:
