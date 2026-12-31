@@ -95,7 +95,8 @@ def _library_line(form: dict) -> list[str]:
 
 
 def _asked_with(form: dict) -> str:
-    return "the Practice button on my Statistics page" if form.get("practice") else "the form on the worksheet page"
+    about = form.get("practice")
+    return f"the {'Review' if about.get('review') else 'Practice'} button on my Statistics page" if about else "the form on the worksheet page"
 
 
 TYPE_NAMES = {"steps": "step-by-step problems", "concept": "concept questions", "multiple_choice": "multiple choice",
@@ -114,13 +115,19 @@ def _practice_lines(form: dict) -> list[str]:
     if not about:
         return []
     quiz = form["kind"] == "quiz"
-    lines = [f"This is practice for my weak spots, so spread it over these and nothing else, the first ones most: {'; '.join(about['kinds'])}.",
-             f"Title: Practice: {about['title']}",
+    review = about.get("review")
+    lines = [("This is a short review of things I studied a while ago. Cover only these, starting from the first, with at least one "
+              f"{'question' if quiz else 'problem'} from each of {'; '.join(about['topics'])}, and mix their order: " if review
+              else "This is practice for my weak spots, so spread it over these and nothing else, the first ones most: ")
+             + "; ".join(about["kinds"]) + ".",
+             f"Title: {'Review' if review else 'Practice'}: {about['title']}",
              ("Give each problem one of these as its section, spelled the same: " if quiz else "Use these methods: ")
              + "; ".join(about["topics"] if quiz else about["methods"]) + ".",
              f"Give each {'question' if quiz else 'problem'} the name from the first list that it practices as its {'objective' if quiz else 'topic'}, "
              "spelled the same, because my statistics group by it."]
-    if not quiz:
+    if not quiz and not (about["steps"] or about["only_step"]):
+        lines.append("This list replaces study_plan's allocation.")
+    elif not quiz:
         lines.append(f"This list replaces study_plan's allocation. The step{'' if about['only_step'] else 's'} I slip on: "
                      f"{about['only_step'] or '; '.join(about['steps'])}. Choose problems that make "
                      f"{'that step' if about['only_step'] else 'those steps'} substantial.")
@@ -131,7 +138,7 @@ def _practice_lines(form: dict) -> list[str]:
                  + "\n".join(about["known"]) + "\n</already_have>")
     if quiz and not form.get("library_class"):
         lines.append("I have no files for this, so use web sources without asking"
-                     + (f". The questions I missed cited: {', '.join(about['pages'])}." if about["pages"] else "."))
+                     + (f". The earlier questions cited: {', '.join(about['pages'])}." if about["pages"] else "."))
     return lines
 
 

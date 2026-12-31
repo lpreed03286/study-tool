@@ -782,9 +782,10 @@ class Engine:
 
     def _practice(self, body: dict) -> dict:
         place = {key: str(body.get(key) or "") for key in ("topic", "sort", "step", "kind")}
-        found = stats.practice(self.data, str(body.get("class") or ""), **place)
+        review = body.get("review") in (True, "1")
+        found = stats.practice(self.data, str(body.get("class") or ""), **place, review=review)
         if not found:
-            raise UserError("There's nothing missed here to practice.")
+            raise UserError("Nothing here is due for review." if review else "There's nothing missed here to practice.")
         cited = found.pop("sources")
         owned = {s["file_id"] for s in cited if s.get("kind") == "library"}
         entry = next((e for e in self.library.all() if e["id"] in owned), None)
@@ -798,7 +799,15 @@ class Engine:
         """What the button would ask for, shown before it's sent."""
         found = self._practice(body)
         return {"title": found["title"], "targets": found["targets"], "steps": found["about"]["steps"],
-                "kind": found["form"]["kind"], "count": found["form"]["count"], "most": MAX_REQUESTED_PROBLEMS}
+                "review": found["about"]["review"], "kind": found["form"]["kind"], "count": found["form"]["count"], "most": MAX_REQUESTED_PROBLEMS}
+
+    def set_reviews(self, body: dict) -> dict:
+        class_key, topic = str(body.get("class") or ""), str(body.get("topic") or "")
+        if not class_key:
+            raise UserError("Say which class.")
+        with self.lock:
+            stats.set_reviews(self.data, class_key, topic, bool(body.get("on")))
+        return {"ok": True}
 
     def request_practice(self, body: dict) -> dict:
         """The Statistics page's Practice buttons. It becomes a request to Claude like the New form's."""

@@ -45,6 +45,8 @@ const HELP_GROUPS = [
           "Under 60% needs work and 75% or more is strong, once there are 5 answers. Before that it says there isn't enough yet.",
           "Worksheets, quizzes, courses and exams count together. Use the Show menu to see one kind.",
           "[[Practice weak spots]] on a class and [[Practice this]] on a topic ask Claude for new questions aimed at what you missed. A Practice button on one kind of problem, or one step, keeps to just that. You choose how many before anything is sent, and it shows up on the dashboard.",
+          "Due for review brings a topic back 3 days after you studied it, then after 7, 16, 35 and 90 days while it goes well. Getting under 60% right starts it over, and studying early doesn't skip ahead. A day needs 3 answers to count. The dashboard says when something is due.",
+          "[[Review a mix]] asks Claude for a short set over up to three due topics. [[Stop reviews here]] ends them for a class or topic you're done with, and [[Turn reviews on]] brings them back.",
           "Each answer is saved with its date, so progress over time starts with the version that added this page. Earlier work counts everywhere else.",
           "Exams count from this version on. Deleting a worksheet or quiz takes its answers out of the statistics.",
         ],

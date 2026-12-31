@@ -38,6 +38,7 @@ NOTES = {"undetermined_coefficients": {
 
 class Server:
     def __init__(self, data: Path):
+        self.data = data
         self.process = subprocess.Popen(
             [sys.executable, "-B", str(ROOT / "server/server.py"), "--data", str(data), "--no-parent-watch", "--allow-local-sources"],
             stdout=subprocess.PIPE, stderr=sys.stderr, text=True,
@@ -1781,6 +1782,42 @@ def test_practice_this_shows_what_it_covers_and_waits_on_the_dashboard(page, ser
     text = server.prompts[-1]["text"]
     assert len(server.prompts) == before + 1 and "Practice button" in text and "concept questions: 2" in text
     row.locator("button", has_text="Dismiss").click()
+
+
+def test_a_due_topic_shows_on_the_dashboard_and_can_be_reviewed_or_stopped(page, server):
+    solve(page, "char_eq", "r^2", RIGHT, "+3r+2=0")
+    data = Path(server.data)
+    kept = {path: path.read_text() for path in (data / "history").glob("*.jsonl")}
+    try:
+        for path in kept:
+            path.unlink()  # As if answered before dates were saved.
+        page.goto(server.url)
+        note = page.locator(".due-note")
+        note.wait_for()
+        assert "due for review" in note.inner_text()
+        note.click()
+        page.locator("#stats-due .stats-row").first.wait_for()
+        page.locator(".stats-class", has_text="Kreyszig").click()
+        row = page.locator("#stats-due [data-key='undetermined coefficients']")
+        row.wait_for()
+        assert row.locator(".name").bounding_box()["width"] > 150
+        row.locator("button", has_text="Review").click()
+        page.locator("#practice-dialog").wait_for()
+        assert page.locator("#practice-title").inner_text() == "Review: Undetermined coefficients"
+        before = len(server.prompts)
+        page.locator("#practice-submit").click()
+        waiting = page.locator(".set-row[data-request]", has_text="Review: Undetermined coefficients")
+        waiting.wait_for()
+        assert len(server.prompts) == before + 1 and "short review" in server.prompts[-1]["text"]
+        waiting.locator("button", has_text="Dismiss").click()
+
+        page.goto(f"{server.url}&statistics=1&class=kreyszig+advanced+engineering+mathematics")
+        page.locator(".stats-reviews", has_text="Stop reviews here").click()
+        page.locator(".stats-reviews", has_text="Turn reviews on").click()
+        page.locator(".stats-reviews", has_text="Stop reviews here").wait_for()
+    finally:
+        for path, text in kept.items():
+            path.write_text(text)
 
 
 def test_statistics_filter_by_kind_and_keep_it_while_moving(page, server):

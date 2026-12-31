@@ -1316,7 +1316,7 @@ function requestRow(request) {
   const stopped = request.state === "failed";
   const name = form.kind === "course" ? form.goal
     : form.kind === "revise_doc" ? `Changes to ${form.title}`
-      : form.practice ? `Practice: ${form.practice.title}`
+      : form.practice ? `${form.practice.review ? "Review" : "Practice"}: ${form.practice.title}`
       : COURSE_ASK_NAMES[form.kind] ? [COURSE_ASK_NAMES[form.kind], form.section].filter(Boolean).join(" ")
         : [form.topics || "Your own problems", bookName({ name: form.book, edition: form.edition })].filter(Boolean).join(" \u00b7 ");
   const message = stopped ? `This didn't finish: ${request.reason}` : "Claude is making this. If it has a question, it'll ask in your terminal.";
@@ -1545,6 +1545,14 @@ function renderDashboard(library) {
 
 async function loadHome() {
   renderHome(await api("/api/library"));
+}
+
+// Shown on the dashboard, because a review only helps if you see that it's due.
+async function showDue() {
+  const { due } = await api("/api/due");
+  if (!due) return;
+  $("main").querySelector(".dashboard").prepend(el("a", { class: "due-note", href: statisticsAddress(),
+    text: `${due} topic${due === 1 ? " is" : "s are"} due for review` }));
 }
 
 async function changeRequest(action, id) {
@@ -3129,6 +3137,7 @@ async function start() {
     if (!state.setId) {
       setupHome();
       await loadHome();
+      showDue().catch((error) => toast(error.message));
       return;
     }
     setupControls();

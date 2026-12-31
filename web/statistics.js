@@ -6,6 +6,7 @@
 const statsAt = new URLSearchParams(location.search);
 const LEVEL_WORDS = { strong: "Strong", steady: "Getting there", weak: "Needs work", few: "Not enough yet" };
 const STEPS_SHOWN = 6;
+const DUE_SHOWN = 5;
 
 function statisticsAddress(place = {}) {
   const query = new URLSearchParams({ token: TOKEN, statistics: "1" });
@@ -30,10 +31,12 @@ function practiceButton(place, text = "Practice", what = "") {
 async function openPractice(place) {
   const plan = await api(`/api/practice?${new URLSearchParams(place)}`);
   const quiz = plan.kind === "quiz";
-  $("practice-title").innerHTML = `Practice: ${richText(plan.title)}`;
+  $("practice-title").innerHTML = `${plan.review ? "Review" : "Practice"}: ${richText(plan.title)}`;
+  $("practice-why").textContent = plan.review ? "Claude makes a few new questions on what you studied before, so it sticks. It uses your Claude usage."
+    : "Claude makes new questions aimed at what you missed. It uses your Claude usage.";
   $("practice-about").replaceChildren(
     el("p", { text: "It goes over:" }), el("ul", {}, ...plan.targets.map((row) => el("li", { html: `${richText(row.name)} <span class="muted">${row.right} of ${row.total} right</span>` }))),
-    !quiz && !place.step && el("p", { class: "muted", text: `Steps you slip on: ${plan.steps.join(", ")}` }) || "");
+    !quiz && !place.step && plan.steps.length && el("p", { class: "muted", text: `Steps you slip on: ${plan.steps.join(", ")}` }) || "");
   $("practice-count-name").textContent = quiz ? "How many questions" : "How many problems";
   $("practice-count").max = plan.most;
   $("practice-count").value = plan.count;
@@ -102,7 +105,54 @@ function statsTiles(view) {
   return el("div", { class: "stats-tiles" },
     statsTile("Right on the first try", percentText(summary), summary.total ? `${summary.right} of ${answersWord(summary.total)}` : "No answers"),
     statsTile("Last 7 days", answersWord(recent.total), recent.total ? `${recent.percent}% right on the first try` : "Nothing dated this week"),
-    statsTile("Last studied", summary.last ? shortDate(summary.last) : "No date yet", summary.last ? "Your latest answer here" : "Dates start with your next answer"));
+    statsTile("Last studied", summary.last ? shortDate(summary.last) : "No date yet", reviewNote(view)));
+}
+
+function reviewNote(view) {
+  const due = view.reviews.filter((row) => row.due).length;
+  if (view.level !== "topic") return due ? `${due} topic${due === 1 ? "" : "s"} due for review` : "Nothing due for review";
+  const [row] = view.reviews;
+  if (!row) return "";
+  return row.off ? "Reviews are off" : row.due ? "Due for review" : `Next review ${weekName(row.on)}`;
+}
+
+async function setReviews(place, on) {
+  await api("/api/action", { method: "POST", body: JSON.stringify({ action: "set_reviews", ...place, on }) });
+  await loadStatistics();
+}
+
+function dueRow(row, view) {
+  const when = row.on ? `was due ${weekName(row.on)}` : "studied before dates were saved";
+  return el("div", { class: "stats-row with-practice", "data-key": row.key },
+    el("div", {}, el("a", { class: "name", href: statisticsAddress({ class: row.class_key, part: row.key }), html: richText(row.name) }),
+      el("div", { class: "stats-level", text: [view.level === "all" && row.class_name, when].filter(Boolean).join(" · ") })),
+    statsMeter(row), el("div", { class: "count", text: `${row.right} of ${row.total} · ${row.percent}%` }),
+    practiceButton({ class: row.class_key, topic: row.key, kind: "", review: "1" }, "Review", row.name));
+}
+
+// What's due, what's next, and a way to stop, on every level.
+function reviewCard(view) {
+  const due = view.reviews.filter((row) => row.due);
+  const later = view.reviews.filter((row) => !row.due && !row.off);
+  const place = statsPlace();
+  const mine = { class: place.class, topic: place.topic };
+  const act = (text, on) => el("button", { type: "button", class: "stats-reviews", text, onclick: () => setReviews(mine, on).catch((error) => toast(error.message)) });
+  const card = (...inside) => el("div", { id: "stats-due" }, statsCard("Due for review", ...inside));
+  if (!view.reviews.length) return null;
+  if (view.level !== "all" && view.reviews.every((row) => row.off)) {
+    const byClass = view.level === "topic" && view.reviews[0].off === "class";
+    return card(el("p", { class: "muted", text: byClass ? `Reviews are off for all of ${view.class_name}. Turn them on from its page.` : "Reviews are off here, so nothing comes back." }),
+      !byClass && act("Turn reviews on", true));
+  }
+  const next = later[0] && `Next: ${later[0].name} on ${weekName(later[0].on)}.`;
+  const rest = due.slice(DUE_SHOWN);
+  return card(
+    el("p", { class: "muted", text: due.length ? "Going over something again after a few days, then weeks, makes it stick. Weakest first." : `Nothing is due. ${next || ""}` }),
+    ...due.slice(0, DUE_SHOWN).map((row) => dueRow(row, view)),
+    rest.length && el("details", {}, el("summary", { text: `${rest.length} more` }), ...rest.map((row) => dueRow(row, view))),
+    view.level !== "all" && el("div", { class: "stats-actions" },
+      view.level === "class" && due.length > 1 && practiceButton({ topic: "", kind: "", review: "1" }, "Review a mix"),
+      act("Stop reviews here", false)));
 }
 
 function classCard(row, kind) {
@@ -158,14 +208,14 @@ function renderStatistics(view) {
   const body = [];
   if (empty) body.push(empty);
   else if (view.level === "all") {
-    body.push(statsTiles(view), statsWeeks(view), el("h2", { text: "Classes and topics" }), ...view.groups.map((row) => classCard(row, view.kind)));
+    body.push(statsTiles(view), reviewCard(view), statsWeeks(view), el("h2", { text: "Classes and topics" }), ...view.groups.map((row) => classCard(row, view.kind)));
   } else {
     const inside = view.level === "class" ? "Topics" : "Kinds of problem";
     body.push(statsTiles(view),
       el("div", { class: "stats-pair" },
         el("div", { id: "stats-next" }, statsCard("Study next", ...list(view.next, `Nothing stands out. A weak spot shows here after ${view.enough} answers.`))),
         el("div", { id: "stats-strengths" }, statsCard("Strengths", ...list(view.strengths, `Nothing yet. A strength shows here after ${view.enough} answers.`)))),
-      statsWeeks(view),
+      reviewCard(view), statsWeeks(view),
       el("div", { id: "stats-groups" }, statsCard(inside, ...view.groups.map((row) => statsRow(row, view.level === "class" && statisticsAddress({ ...place, part: row.key }),
         (row.sections || []).length ? `section ${row.sections.join(", ")}` : "", view.level === "topic" && "sort")))),
       statsSteps(view));

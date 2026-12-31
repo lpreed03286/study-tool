@@ -221,3 +221,90 @@ def test_answering_the_practice_counts_toward_the_same_weak_spot_with_a_date(wor
     page = stats.view(engine.data, "math 201", "undetermined coefficients")
     assert [(g["name"], g["right"], g["total"]) for g in page["groups"]] == [(UC["topic"], 1, 2)]
     assert page["undated"] == 0 and page["weeks"][-1]["total"] == 2 and page["recent"]["total"] == 2
+
+
+def due_after(data, monkeypatch, days, right=5, total=5):
+    """Answers on these days before NOW, then the topic's row."""
+    steps, results = [], {}
+    for day in days:
+        for n in range(total):
+            name = f"d{day}n{n}"
+            steps.append(step(name))
+            results[("p1", name)] = {} if n < right else {"attempts": 2, "last_wrong": "x"}
+            past(data, monkeypatch, NOW - day * 86400, "one", "p1", name, n < right, 1)
+    save_set(data, "one", {"p1": ("exact", "Exact", steps)}, results)
+    return stats.reviews(data, NOW)[0]
+
+
+@pytest.mark.parametrize("days, right, due, on, wait", [
+    ([0], 5, False, "2026-03-21", 3), ([3], 5, True, "2026-03-18", 3), ([2], 0, False, "2026-03-19", 3),
+    ([10, 7], 5, True, "2026-03-18", 7),       # a good review on time lengthens the wait
+    ([10, 9, 8], 5, True, "2026-03-13", 3),    # three days running is cramming
+    ([33, 30, 20, 0], 5, False, "2026-04-22", 35), ([33, 30, 20, 0], 3, False, "2026-03-21", 3), ([33, 30, 20, 0], 2, False, "2026-03-21", 3)])
+def test_a_topic_comes_back_after_longer_waits_while_it_goes_well(tmp_path, monkeypatch, days, right, due, on, wait):
+    row = due_after(tmp_path, monkeypatch, days, right)
+    assert (row["due"], row["on"], row["wait"]) == (due, on, wait)
+
+
+def test_a_glance_doesnt_count_as_a_review(tmp_path, monkeypatch):
+    due_after(tmp_path, monkeypatch, [5])
+    saved = json.loads((tmp_path / "sets" / "one.json").read_text())
+    save_set(tmp_path, "two", {"p1": ("exact", "Exact", [step("a")])}, {("p1", "a"): {}})
+    past(tmp_path, monkeypatch, NOW, "two", "p1", "a", True, 1)
+    assert saved and stats.reviews(tmp_path, NOW)[0]["due"], "one answer today, so it's still due"
+
+
+def test_undated_topics_are_due_weakest_first_and_reviews_can_be_stopped(tmp_path):
+    five = [step(f"s{n}") for n in range(5)]
+    miss = {"attempts": 2, "last_wrong": "x"}
+    save_set(tmp_path, "one", {"p1": ("exact", "Exact", five), "p2": ("frobenius", "Case 1", five)},
+             {**{("p1", f"s{n}"): {} for n in range(5)}, **{("p2", f"s{n}"): miss for n in range(5)}})
+    save_set(tmp_path, "two", {"p1": ("exact", "Exact", five)}, {("p1", "s0"): {}}, topic="Other")
+    due = lambda: [(r["class_name"], r["name"]) for r in stats.reviews(tmp_path, NOW) if r["due"]]  # noqa: E731
+    assert due() == [("MAE 692", "Frobenius"), ("MAE 692", "Exact"), ("Other", "Exact")]
+    assert len(stats.view(tmp_path, "mae 692", now=NOW)["reviews"]) == 2 and len(stats.view(tmp_path, "mae 692", "exact", "exam", NOW)["reviews"]) == 1
+    stats.set_reviews(tmp_path, "mae 692", "exact", False)
+    assert due() == [("MAE 692", "Frobenius"), ("Other", "Exact")] and stats.practice(tmp_path, "mae 692", review=True, now=NOW)["title"] == "Frobenius"
+    stats.set_reviews(tmp_path, "mae 692", "", False)
+    assert due() == [("Other", "Exact")] and stats.practice(tmp_path, "mae 692", review=True, now=NOW) is None
+    stats.set_reviews(tmp_path, "mae 692", "", True)
+    assert due() == [("MAE 692", "Frobenius"), ("Other", "Exact")], "the topic turned off by itself stays off"
+
+
+def test_a_review_goes_over_due_topics_even_with_nothing_missed(world):  # noqa: F811
+    engine, claude = world
+    five = [step(f"s{n}") for n in range(5)]
+    save_set(engine.data, "one", {"p1": ("exact", "Exact ODE", five), "p2": ("frobenius", "Case 1", five)},
+             {(p, f"s{n}"): {} for p in ("p1", "p2") for n in range(5)}, textbook={"name": "Kreyszig"})
+    with pytest.raises(UserError, match="nothing missed"):
+        engine.practice_view({"class": "mae 692"})
+    shown = engine.practice_view({"class": "mae 692", "review": "1"})
+    assert shown["review"] and shown["count"] == 2 and {t["name"] for t in shown["targets"]} == {"Exact", "Frobenius"}
+    text = practiced(engine, claude, **{"class": "mae 692", "review": "1"})
+    for wanted in ("Review button", "short review", "Title: Review: ", "Exact ODE", "Case 1", "replaces study_plan's allocation."):
+        assert wanted in text, wanted
+    assert "slip on" not in text and "<missed>" not in text and "weak spots" not in text
+    one = engine.practice_view({"class": "mae 692", "topic": "exact", "review": "1"})
+    assert [t["name"] for t in one["targets"]] == ["Exact"]
+
+
+def test_a_review_covers_every_topic_even_when_one_has_many_kinds(tmp_path):
+    five = [step(f"s{n}") for n in range(5)]
+    miss = {"attempts": 2, "last_wrong": "x"}
+    problems = {**{f"p{n}": ("frobenius", f"Case {n}", five) for n in range(8)}, "q": ("exact", "Exact ODE", five), "r": ("separable", "Separable ODE", five)}
+    save_set(tmp_path, "one", problems, {(p, f"s{n}"): (miss if p[0] == "p" else {}) for p in problems for n in range(5)})
+    plan = stats.practice(tmp_path, "mae 692", review=True, now=NOW)
+    assert set(plan["about"]["kinds"][:3]) == {"Case 0", "Exact ODE", "Separable ODE"} and len(plan["about"]["kinds"]) == 6
+    assert set(plan["about"]["methods"]) == {"frobenius", "exact", "separable"} and plan["form"]["count"] == 3
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_concept_questions_come_back_as_concept_questions(world, review):  # noqa: F811
+    engine, claude = world
+    asked = [step(f"q{n}", "discussion", type="concept_question") for n in range(3)]
+    save_set(engine.data, "one", {"p1": ("concept_questions", "Which method", asked), "p2": ("exact", "Exact ODE", [step("a")])},
+             {**{("p1", f"q{n}"): {"correct": False, "own": {"work": "Hm"}} for n in range(3)}, ("p2", "a"): {"attempts": 2, "last_wrong": "x"}}, textbook={"name": "Kreyszig"})
+    text = practiced(engine, claude, **{"class": "mae 692", "topic": "concept questions", "review": review})
+    assert "Kinds of questions, only these, spread across the quiz: concept questions" in text and "step-by-step" not in text and "Number of questions: 4" in text
+    mixed = practiced(engine, claude, **{"class": "mae 692", "review": review})
+    assert "step-by-step problems and concept questions" in mixed and "Leave out the concept" not in mixed

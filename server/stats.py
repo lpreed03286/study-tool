@@ -19,7 +19,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from storage import read_json
+from storage import read_json, write_json
 from topics import topic_key
 
 KINDS = {"worksheet": "Worksheets", "quiz": "Quizzes", "course": "Courses", "exam": "Exams"}
@@ -32,6 +32,8 @@ PRACTICE_MISSES = 6  # Wrong answers told to Claude, enough to see a pattern wit
 PRACTICE_KNOWN = 40
 PRACTICE_KINDS = 6
 ANSWER_CHARS = 300
+REVIEW_DAYS = (3, 7, 16, 35, 90)  # Wait this long after each review that goes well.
+REVIEW_ENOUGH = 3  # Fewer answers in a day than this is a glance, not a review.
 SPOTLIGHT = 3
 DAY = 86400
 
@@ -181,6 +183,64 @@ def _weeks(found: list[dict], today: date) -> list[dict]:
             for start in starts if used and start >= used[0]]
 
 
+def _next_review(found: list[dict]) -> tuple[date, int] | None:
+    """When a topic should come back, and which wait it's on. None if no answer has a date.
+    Only a day at or after the due date can lengthen the wait, so cramming doesn't skip ahead."""
+    days: dict[date, list[bool]] = {}
+    for answer in found:
+        if answer["at"]:
+            days.setdefault(datetime.fromtimestamp(answer["at"]).date(), []).append(answer["right"])
+    if not days:
+        return None
+    due, wait = None, 0
+    for day in sorted(days):
+        if len(days[day]) < REVIEW_ENOUGH and due:
+            continue
+        rate = sum(days[day]) / len(days[day])
+        if due and rate < WEAK:
+            wait = 0
+        elif due and rate >= STRONG and day >= due:
+            wait = min(wait + 1, len(REVIEW_DAYS) - 1)
+        due = day + timedelta(days=REVIEW_DAYS[wait])
+    return due, wait
+
+
+def _off_path(data: Path) -> Path:
+    return Path(data) / "reviews.json"
+
+
+def _place_key(class_key: str, topic: str = "") -> str:
+    return f"{class_key}/{topic}" if topic else class_key
+
+
+def set_reviews(data: Path, class_key: str, topic: str, on: bool) -> None:
+    """Turns reviews off or back on for a class, or one topic in it."""
+    off = set(read_json(_off_path(data), {"off": []})["off"]) - {_place_key(class_key, topic)}
+    write_json(_off_path(data), {"off": sorted(off if on else off | {_place_key(class_key, topic)})})
+
+
+def reviews(data: Path, now: float, found: list[dict] | None = None) -> list[dict]:
+    """Every topic with its next review, the ones due first and the weakest of those on top."""
+    today = datetime.fromtimestamp(now).date()
+    off = set(read_json(_off_path(data), {"off": []})["off"])
+    held: dict[tuple, list[dict]] = {}
+    for answer in answers(data) if found is None else found:
+        held.setdefault((topic_key(answer["class"]), topic_key(answer["topic"])), []).append(answer)
+    rows = []
+    for (class_key, topic), group in held.items():
+        planned = _next_review(group)
+        stopped = "class" if class_key in off else "topic" if _place_key(class_key, topic) in off else ""
+        rows.append({"class_key": class_key, "class_name": group[-1]["class"], "key": topic, "name": group[-1]["topic"], **_score(group),
+                     "due": not stopped and (planned is None or planned[0] <= today), "off": stopped,
+                     "on": planned[0].isoformat() if planned else "", "wait": REVIEW_DAYS[planned[1]] if planned else 0})
+    due = _weakest_first([r for r in rows if r["due"]])
+    return due + sorted((r for r in rows if not r["due"]), key=lambda r: (bool(r["off"]), r["on"], r["name"]))
+
+
+def due_count(data: Path) -> int:
+    return sum(row["due"] for row in reviews(data, time.time()))
+
+
 def view(data: Path, class_key: str = "", topic: str = "", kind: str = "", now: float | None = None) -> dict:
     """One page's worth: everything, one class, or one topic inside a class."""
     now = now or time.time()
@@ -190,13 +250,15 @@ def view(data: Path, class_key: str = "", topic: str = "", kind: str = "", now: 
         if topic:
             found = [a for a in found if topic_key(a["topic"]) == topic]
     place = found or everything
+    # A review is for the topic, so the filter below doesn't change what's due.
+    planned = [r for r in reviews(data, now, everything) if not class_key or (r["class_key"] == class_key and (not topic or r["key"] == topic))]
     kinds = [{"id": k, "name": name} for k, name in KINDS.items() if any(a["kind"] == k for a in found)]
     named = {"class_name": place[0]["class"] if class_key and found else "", "topic_name": found[-1]["topic"] if topic and found else ""}
     if kind:
         found = [a for a in found if a["kind"] == kind]
     recent = [a for a in found if a["at"] and a["at"] > now - RECENT_DAYS * DAY]
     page = {"level": "topic" if topic else "class" if class_key else "all", **named, "kinds": kinds, "kind": kind,
-            "enough": ENOUGH, "summary": _score(found), "recent": _score(recent),
+            "reviews": planned, "enough": ENOUGH, "summary": _score(found), "recent": _score(recent),
             "undated": sum(not a["at"] for a in found), "weeks": _weeks(found, datetime.fromtimestamp(now).date())}
     if not class_key:
         rows = _groups(found, "class")
@@ -221,6 +283,13 @@ def _missed_kinds(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["level"] != "strong"] or rows
 
 
+def _each_topic_first(found: list[dict], topics: list[str]) -> list[dict]:
+    """The weakest kind from every topic, then the second weakest from each, so a review misses none of them."""
+    held = [_groups([a for a in found if topic_key(a["topic"]) == key], "sort") for key in topics]
+    turns = [rows[n] for n in range(max(map(len, held), default=0)) for rows in held if n < len(rows)]
+    return list({row["key"]: row for row in turns}.values())[:PRACTICE_KINDS]
+
+
 def _already_made(data: Path, class_key: str, methods: set[str], topics: set[str]) -> list[str]:
     """Questions in the student's sets on the same thing, answered or not, so practice doesn't repeat one."""
     found = {}
@@ -234,48 +303,61 @@ def _already_made(data: Path, class_key: str, methods: set[str], topics: set[str
     return list(found)[:PRACTICE_KNOWN]
 
 
-def practice(data: Path, class_key: str, topic: str = "", sort: str = "", step: str = "", kind: str = "") -> dict | None:
+def _worksheet_types(methods: set[str]) -> list[str]:
+    """Concept questions are asked and judged differently from a problem worked in steps."""
+    return (["steps"] if methods - {"concept_questions"} else []) + (["concept"] if "concept_questions" in methods else [])
+
+
+def practice(data: Path, class_key: str, topic: str = "", sort: str = "", step: str = "", kind: str = "",
+             review: bool = False, now: float | None = None) -> dict | None:
     """What a Practice button asks for: the weak spots inside whatever it sits on, as the New form's
-    fields plus what Claude should know about the misses. None when nothing was missed there."""
+    fields plus what Claude should know about the misses. None when nothing was missed there.
+    A review goes over the topics that are due instead, or the one it's given, missed or not."""
     found = [a for a in answers(data) if topic_key(a["class"]) == class_key and (not kind or a["kind"] == kind)]
     for by, wanted in (("topic", topic), ("sort", sort), ("step", step)):
         if wanted:
             found = [a for a in found if topic_key(a[by]) == wanted]
-    missed = [a for a in found if not a["right"]]
-    if not missed:
+    if review and not topic:
+        due = [r["key"] for r in reviews(data, now or time.time()) if r["due"] and r["class_key"] == class_key]
+        found = [a for a in found if topic_key(a["topic"]) in due]
+    used = found if review else [a for a in found if not a["right"]]
+    if not used:
         return None
     # A class can hold worksheets and quizzes, which are made differently. The side with more misses wins.
-    items = [a["method"] == "course_items" for a in missed]
+    items = [a["method"] == "course_items" for a in used]
     quiz = sum(items) * 2 > len(items)
     found = [a for a in found if (a["method"] == "course_items") == quiz]
     # A class is practiced by its weak topics, and anything smaller by its weak kinds of problem.
-    by = "sort" if topic or sort else "topic"
-    targets = _missed_kinds(_groups(found, by))[:SPOTLIGHT]
+    by = "sort" if (topic or sort) and not review else "topic"
+    pick = (lambda rows: rows) if review else _missed_kinds
+    targets = pick(_groups(found, by))[:SPOTLIGHT]
     keys = [r["key"] for r in targets]
     found = [a for a in found if topic_key(a[by]) in keys]
-    kinds = _missed_kinds(_groups(found, "sort"))[:PRACTICE_KINDS]
+    kinds = _each_topic_first(found, keys) if review else pick(_groups(found, "sort"))[:PRACTICE_KINDS]
     keys = [r["key"] for r in kinds]
-    missed = [a for a in reversed(found) if not a["right"] and topic_key(a["sort"]) in keys]
-    newest, shown = missed[0], []
+    used = [a for a in reversed(found) if (review or not a["right"]) and topic_key(a["sort"]) in keys]
+    missed = [a for a in used if not a["right"]]
+    newest, shown = used[0], []
     for answer in missed:  # Two from one problem at most, so one bad day doesn't fill the list.
         if len(shown) < PRACTICE_MISSES and sum((a["set"], a["problem"]) == (answer["set"], answer["problem"]) for a in shown) < (PRACTICE_MISSES if quiz else 2):
             shown.append(answer)
     slips = [r["name"] for r in _groups(found, "step") if r["right"] < r["total"]]
     # A name one step or kind was picked by says more than the topics it happens to be in.
     title = next((a[k] for k, on in (("step", step), ("sort", sort), ("topic", topic)) if on for a in found), ", ".join(r["name"] for r in targets))
-    form = {"kind": "quiz" if quiz else "worksheet", "subject": newest["class"], "count": 10 if quiz else 4, "difficulty": "textbook"}
+    form = {"kind": "quiz" if quiz else "worksheet", "subject": newest["class"], "difficulty": "textbook",
+            "count": (4 * len(targets) if quiz else max(2, len(targets)) if used[0]["method"] != "concept_questions" else 4) if review else 10 if quiz else 4}
     if quiz:
-        form.update(topics=", ".join(dict.fromkeys(a["topic"] for a in missed)),
-                    types=sorted({"true_false" if a["options"] == ["True", "False"] else ITEM_KINDS.get(a["item"], "short_answer") for a in missed}))
+        form.update(topics=", ".join(dict.fromkeys(a["topic"] for a in used)),
+                    types=sorted({"true_false" if a["options"] == ["True", "False"] else ITEM_KINDS.get(a["item"], "short_answer") for a in used}))
     else:
-        book = next((a["book"] for a in missed if a["book"].get("name")), {})
-        form.update(book=book.get("name", ""), edition=str(book.get("edition") or ""), types=["steps"],
-                    topics=", ".join(dict.fromkeys(a["section"] or a["topic"] for a in missed)))
+        book = next((a["book"] for a in used if a["book"].get("name")), {})
+        form.update(book=book.get("name", ""), edition=str(book.get("edition") or ""), types=_worksheet_types({a["method"] for a in used}),
+                    topics=", ".join(dict.fromkeys(a["section"] or a["topic"] for a in used)))
     return {"title": title, "form": form, "targets": [{k: r[k] for k in ("name", "right", "total", "percent", "level")} for r in targets],
-            "sources": list({(s.get("file_id") or s.get("url")): s for a in missed for s in a["sources"] if s.get("file_id") or s.get("url")}.values()),
-            "about": {"title": title, "topics": list(dict.fromkeys(a["topic"] for a in missed)), "kinds": [r["name"] for r in kinds], "steps": slips[:SPOTLIGHT * 2],
-                      "only_step": next((a["step"] for a in missed), "") if step else "",
-                      "methods": [] if quiz else list(dict.fromkeys(a["method"] for a in missed)),
+            "sources": list({(s.get("file_id") or s.get("url")): s for a in used for s in a["sources"] if s.get("file_id") or s.get("url")}.values()),
+            "about": {"title": title, "review": review, "topics": list(dict.fromkeys(a["topic"] for a in used)), "kinds": [r["name"] for r in kinds], "steps": slips[:SPOTLIGHT * 2],
+                      "only_step": next((a["step"] for a in used), "") if step else "",
+                      "methods": [] if quiz else list(dict.fromkeys(a["method"] for a in used)),
                       "missed": [{"question": a["label"] if quiz else a["statement"], "step": "" if quiz else a["label"],
                                   "answer": " ".join((a["theirs"].get("math") or a["theirs"].get("text") or "").split())[:ANSWER_CHARS]} for a in shown],
-                      "known": _already_made(data, class_key, {a["method"] for a in missed}, {topic_key(a["topic"]) for a in missed})}}
+                      "known": _already_made(data, class_key, {a["method"] for a in used}, {topic_key(a["topic"]) for a in used})}}

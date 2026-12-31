@@ -20,7 +20,7 @@ If there are no references, ask once in the terminal whether they have notes, sl
 ## 2. Plan the questions
 
 - Count: what they asked for, or 10. At most 20 items per problem, so split a longer quiz into one problem per topic or reference section.
-- If the request says it's practice for the student's weak spots, cover only what it lists, and use the section and objective names it gives exactly.
+- If the request says it's practice for the student's weak spots or a review, cover only what it lists, and use the section and objective names it gives exactly.
 - Cover the references evenly unless they named a focus. Don't pile questions onto the first few pages.
 - Kinds from the form: use only the kinds the request lists (multiple choice, true or false, written answers, numeric answers), spread fairly evenly across them. With none named, mix multiple choice and written answers, about two thirds multiple choice, and use numeric for any question with a computed number.
 - Difficulty: `textbook` asks what the references state; `easier` asks recall of terms and plain facts; `harder` asks to apply, compare or spot an exception the references describe; `challenge` combines ideas from two or more places in them. Harder means more thinking, never trick wording.
