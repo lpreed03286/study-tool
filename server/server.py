@@ -222,6 +222,8 @@ class App:
             return engine.delete_library_file(body.get("id", ""))
         if action == "request_set":
             return engine.request_set(body.get("form") or {})
+        if action == "practice":
+            return engine.request_practice(body)
         if action == "course_request":
             return engine.course_request(body)
         if action == "course_delete":
@@ -488,6 +490,8 @@ def make_handler(app: App):
                     return self._json(app.engine.list_methods())
                 if url.path == "/api/statistics":
                     return self._json(stats.view(app.engine.data, query.get("class", ""), query.get("topic", ""), query.get("kind", "")))
+                if url.path == "/api/practice":
+                    return self._json(app.engine.practice_view(query))
                 if url.path == "/api/system":
                     return self._json(system.checkup())
             except (UserError, LibraryError, CourseError) as refusal:

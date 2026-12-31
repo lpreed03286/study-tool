@@ -1753,6 +1753,36 @@ def test_statistics_open_from_everything_to_a_class_to_a_topic_and_back_to_the_p
     assert "problem=p1" in page.url and open_id(page) == "roots"
 
 
+def test_practice_this_shows_what_it_covers_and_waits_on_the_dashboard(page, server):
+    solve(page, "char_eq", "r^2", RIGHT, "+3r+2=0")
+    set_math(page, "5,6")
+    submit(page, "roots")
+    before = len(server.prompts)
+    page.goto(f"{server.url}&statistics=1")
+    page.locator(".stats-class", has_text="Kreyszig").click()
+    page.locator(".stats-head .stats-practice", has_text="Practice weak spots").wait_for()
+    page.locator("#stats-groups [data-key='undetermined coefficients']").click()
+    for row in page.locator(".stats-row.with-practice").all():
+        if row.is_visible():
+            assert row.locator(".name").bounding_box()["width"] > 150, "a name isn't squeezed by the button"
+    page.locator(".stats-head .stats-practice", has_text="Practice this").click()
+    dialog = page.locator("#practice-dialog")
+    dialog.wait_for()
+    assert "Nonhomogeneous linear ODEs" in dialog.inner_text() and "Characteristic roots" in dialog.inner_text()
+    assert page.locator("#practice-count").input_value() == "4"
+    page.screenshot(path=SHOTS / "42-practice.png")
+    page.locator("#practice-cancel").click()
+    assert len(server.prompts) == before, "nothing is sent before Make it"
+    page.locator("#stats-groups .stats-practice").first.click()
+    page.fill("#practice-count", "2")
+    page.locator("#practice-submit").click()
+    row = page.locator(".set-row[data-request]", has_text="Practice: Nonhomogeneous linear ODEs")
+    row.wait_for()
+    text = server.prompts[-1]["text"]
+    assert len(server.prompts) == before + 1 and "Practice button" in text and "concept questions: 2" in text
+    row.locator("button", has_text="Dismiss").click()
+
+
 def test_statistics_filter_by_kind_and_keep_it_while_moving(page, server):
     quiz = server.tool("create_set", title=f"Quiz {time.time_ns()}", textbook={"name": "Waves", "source": "memory"}, topic="Waves", problems=[
         {"method": "course_items", "section": "Nodes", "topic": "Nodes", "statement": "\\text{Nodes}", "items": [
@@ -1802,7 +1832,7 @@ def test_help_opens_from_the_home_page_and_covers_every_feature_with_an_example_
 def test_every_button_the_help_page_names_really_exists():
     import re
     help_text = (ROOT / "web/help.js").read_text()
-    interface = (ROOT / "web/app.js").read_text() + (ROOT / "web/index.html").read_text()
+    interface = "".join((ROOT / "web" / name).read_text() for name in ("app.js", "statistics.js", "index.html"))
     labels = set(re.findall(r"\[\[(.+?)\]\]", help_text))
     assert len(labels) > 25, labels
     assert sorted(label for label in labels if label not in interface) == []

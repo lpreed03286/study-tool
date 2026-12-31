@@ -28,6 +28,10 @@ STRONG, WEAK = 0.75, 0.6
 WEEKS_SHOWN = 12
 RECENT_DAYS = 7
 MISSES_SHOWN = 8
+PRACTICE_MISSES = 6  # Wrong answers told to Claude, enough to see a pattern without a long message.
+PRACTICE_KNOWN = 40
+PRACTICE_KINDS = 6
+ANSWER_CHARS = 300
 SPOTLIGHT = 3
 DAY = 86400
 
@@ -80,7 +84,9 @@ def _place(worksheet: dict, problem: dict, step: dict) -> dict:
         topic, section = _words(problem["method"]), problem.get("section", "")
         sort = problem.get("topic") or topic
     name = worksheet.get("topic") or (worksheet.get("textbook") or {}).get("name") or "No topic"
-    return {"class": name, "topic": topic, "sort": sort, "section": section, "step": _words(step["type"])}
+    return {"class": name, "topic": topic, "sort": sort, "section": section, "step": _words(step["type"]),
+            "method": problem["method"], "book": worksheet.get("textbook") or {}, "sources": step.get("sources") or [],
+            "item": step["check"]["kind"], "options": step.get("options") or []}
 
 
 def _their_answer(step: dict, record: dict) -> dict:
@@ -204,3 +210,72 @@ def view(data: Path, class_key: str = "", topic: str = "", kind: str = "", now: 
               for a in reversed(found) if not a["right"]]
     return {**page, "groups": rows, **_spotlight(rows), "steps": _groups(found, "step"),
             "missed": missed[:MISSES_SHOWN] if topic else [], "missed_total": len(missed)}
+
+
+ITEM_KINDS = {"multiple_choice": "multiple_choice", "numeric": "numeric", "discussion": "short_answer"}
+
+
+def _missed_kinds(rows: list[dict]) -> list[dict]:
+    """What was missed, weakest first, without what's already strong unless nothing else is left."""
+    rows = [r for r in rows if r["right"] < r["total"]]
+    return [r for r in rows if r["level"] != "strong"] or rows
+
+
+def _already_made(data: Path, class_key: str, methods: set[str], topics: set[str]) -> list[str]:
+    """Questions in the student's sets on the same thing, answered or not, so practice doesn't repeat one."""
+    found = {}
+    for path in sorted((Path(data) / "sets").glob("*.json"), key=lambda p: -p.stat().st_mtime):
+        worksheet = read_json(path, None)
+        for problem in worksheet["problems"]:
+            for step in problem["plan"]["steps"] if problem["method"] in methods else []:
+                place = _place(worksheet, problem, step)
+                if topic_key(place["class"]) == class_key and topic_key(place["topic"]) in topics:
+                    found[step["label"] if problem["method"] == "course_items" else problem["statement"]] = True
+    return list(found)[:PRACTICE_KNOWN]
+
+
+def practice(data: Path, class_key: str, topic: str = "", sort: str = "", step: str = "", kind: str = "") -> dict | None:
+    """What a Practice button asks for: the weak spots inside whatever it sits on, as the New form's
+    fields plus what Claude should know about the misses. None when nothing was missed there."""
+    found = [a for a in answers(data) if topic_key(a["class"]) == class_key and (not kind or a["kind"] == kind)]
+    for by, wanted in (("topic", topic), ("sort", sort), ("step", step)):
+        if wanted:
+            found = [a for a in found if topic_key(a[by]) == wanted]
+    missed = [a for a in found if not a["right"]]
+    if not missed:
+        return None
+    # A class can hold worksheets and quizzes, which are made differently. The side with more misses wins.
+    items = [a["method"] == "course_items" for a in missed]
+    quiz = sum(items) * 2 > len(items)
+    found = [a for a in found if (a["method"] == "course_items") == quiz]
+    # A class is practiced by its weak topics, and anything smaller by its weak kinds of problem.
+    by = "sort" if topic or sort else "topic"
+    targets = _missed_kinds(_groups(found, by))[:SPOTLIGHT]
+    keys = [r["key"] for r in targets]
+    found = [a for a in found if topic_key(a[by]) in keys]
+    kinds = _missed_kinds(_groups(found, "sort"))[:PRACTICE_KINDS]
+    keys = [r["key"] for r in kinds]
+    missed = [a for a in reversed(found) if not a["right"] and topic_key(a["sort"]) in keys]
+    newest, shown = missed[0], []
+    for answer in missed:  # Two from one problem at most, so one bad day doesn't fill the list.
+        if len(shown) < PRACTICE_MISSES and sum((a["set"], a["problem"]) == (answer["set"], answer["problem"]) for a in shown) < (PRACTICE_MISSES if quiz else 2):
+            shown.append(answer)
+    slips = [r["name"] for r in _groups(found, "step") if r["right"] < r["total"]]
+    # A name one step or kind was picked by says more than the topics it happens to be in.
+    title = next((a[k] for k, on in (("step", step), ("sort", sort), ("topic", topic)) if on for a in found), ", ".join(r["name"] for r in targets))
+    form = {"kind": "quiz" if quiz else "worksheet", "subject": newest["class"], "count": 10 if quiz else 4, "difficulty": "textbook"}
+    if quiz:
+        form.update(topics=", ".join(dict.fromkeys(a["topic"] for a in missed)),
+                    types=sorted({"true_false" if a["options"] == ["True", "False"] else ITEM_KINDS.get(a["item"], "short_answer") for a in missed}))
+    else:
+        book = next((a["book"] for a in missed if a["book"].get("name")), {})
+        form.update(book=book.get("name", ""), edition=str(book.get("edition") or ""), types=["steps"],
+                    topics=", ".join(dict.fromkeys(a["section"] or a["topic"] for a in missed)))
+    return {"title": title, "form": form, "targets": [{k: r[k] for k in ("name", "right", "total", "percent", "level")} for r in targets],
+            "sources": list({(s.get("file_id") or s.get("url")): s for a in missed for s in a["sources"] if s.get("file_id") or s.get("url")}.values()),
+            "about": {"title": title, "topics": list(dict.fromkeys(a["topic"] for a in missed)), "kinds": [r["name"] for r in kinds], "steps": slips[:SPOTLIGHT * 2],
+                      "only_step": next((a["step"] for a in missed), "") if step else "",
+                      "methods": [] if quiz else list(dict.fromkeys(a["method"] for a in missed)),
+                      "missed": [{"question": a["label"] if quiz else a["statement"], "step": "" if quiz else a["label"],
+                                  "answer": " ".join((a["theirs"].get("math") or a["theirs"].get("text") or "").split())[:ANSWER_CHARS]} for a in shown],
+                      "known": _already_made(data, class_key, {a["method"] for a in missed}, {topic_key(a["topic"]) for a in missed})}}

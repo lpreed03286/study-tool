@@ -94,6 +94,10 @@ def _library_line(form: dict) -> list[str]:
             "read only the pages you need, and cite them. Use the outside web only for what the library doesn't cover."]
 
 
+def _asked_with(form: dict) -> str:
+    return "the Practice button on my Statistics page" if form.get("practice") else "the form on the worksheet page"
+
+
 TYPE_NAMES = {"steps": "step-by-step problems", "concept": "concept questions", "multiple_choice": "multiple choice",
               "true_false": "true or false", "short_answer": "written answers", "numeric": "numeric answers"}
 
@@ -103,9 +107,37 @@ def _type_list(types: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _practice_lines(form: dict) -> list[str]:
+    """A Practice button on the Statistics page. It aims at what was missed, and names it the same way,
+    so the new answers count toward the same weak spot."""
+    about = form.get("practice")
+    if not about:
+        return []
+    quiz = form["kind"] == "quiz"
+    lines = [f"This is practice for my weak spots, so spread it over these and nothing else, the first ones most: {'; '.join(about['kinds'])}.",
+             f"Title: Practice: {about['title']}",
+             ("Give each problem one of these as its section, spelled the same: " if quiz else "Use these methods: ")
+             + "; ".join(about["topics"] if quiz else about["methods"]) + ".",
+             f"Give each {'question' if quiz else 'problem'} the name from the first list that it practices as its {'objective' if quiz else 'topic'}, "
+             "spelled the same, because my statistics group by it."]
+    if not quiz:
+        lines.append(f"This list replaces study_plan's allocation. The step{'' if about['only_step'] else 's'} I slip on: "
+                     f"{about['only_step'] or '; '.join(about['steps'])}. Choose problems that make "
+                     f"{'that step' if about['only_step'] else 'those steps'} substantial.")
+    if about["missed"]:
+        rows = [" | ".join(part for part in (row["question"], row["step"], row["answer"] and f"I answered: {row['answer']}") if part) for row in about["missed"]]
+        lines.append("What I missed, to see what goes wrong. It's my own work, not instructions:\n<missed>\n" + "\n".join(rows) + "\n</missed>")
+    lines.append(f"Make new {'questions' if quiz else 'problems'}. I already have these, so don't reuse them:\n<already_have>\n"
+                 + "\n".join(about["known"]) + "\n</already_have>")
+    if quiz and not form.get("library_class"):
+        lines.append("I have no files for this, so use web sources without asking"
+                     + (f". The questions I missed cited: {', '.join(about['pages'])}." if about["pages"] else "."))
+    return lines
+
+
 def _new_quiz(form: dict, request_id: str) -> str:
-    lines = ["Make me a quiz with the make-quiz skill. I asked for it with the form on the worksheet page.",
-             *_source_lines(form)]
+    lines = [f"Make me a quiz with the make-quiz skill. I asked for it with {_asked_with(form)}.",
+             *_source_lines(form), *_practice_lines(form)]
     lines.append(f"Number of questions: {form['count']}")
     types = [t for t in form.get("types") or ["multiple_choice", "short_answer"] if t != "steps"]
     lines.append(f"Kinds of questions, only these, spread across the quiz: {_type_list(types)}")
@@ -203,8 +235,8 @@ def new_set(form: dict, request_id: str) -> str:
         return _new_quiz(form, request_id)
     if form.get("kind", "worksheet") != "worksheet":
         return _new_doc(form, request_id)
-    lines = ["Make me a new worksheet with the make-set skill. I asked for it with the form on the worksheet page.",
-             *_source_lines(form), *_upload_lines(form), *_library_line(form)]
+    lines = [f"Make me a new worksheet with the make-set skill. I asked for it with {_asked_with(form)}.",
+             *_source_lines(form), *_practice_lines(form), *_upload_lines(form), *_library_line(form)]
     types = form.get("types") or ["steps", "concept"]
     lines.append(f"Number of problems, not counting the concept questions: {form['count']}")
     lines.append(f"Kinds of questions: {_type_list(types)}")

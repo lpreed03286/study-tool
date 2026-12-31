@@ -21,6 +21,7 @@ from typing import Callable
 
 import prompts
 import sources
+import stats
 from courses import INTENTIONS, CourseError, Courses
 from library import Library, LibraryError, class_label
 from stats import History
@@ -779,7 +780,33 @@ class Engine:
                 found.append({"id": entry["id"], "name": entry["name"]})
         return found
 
-    def _clean_form(self, form: dict) -> dict:
+    def _practice(self, body: dict) -> dict:
+        place = {key: str(body.get(key) or "") for key in ("topic", "sort", "step", "kind")}
+        found = stats.practice(self.data, str(body.get("class") or ""), **place)
+        if not found:
+            raise UserError("There's nothing missed here to practice.")
+        cited = found.pop("sources")
+        owned = {s["file_id"] for s in cited if s.get("kind") == "library"}
+        entry = next((e for e in self.library.all() if e["id"] in owned), None)
+        if entry and found["form"]["kind"] == "quiz":
+            # The first quiz kept to the student's own files, so this one does too.
+            found["form"]["library_class"] = class_label(entry)
+        found["about"]["pages"] = [] if entry else [s["url"] for s in cited if s.get("url")][:stats.PRACTICE_MISSES]
+        return found
+
+    def practice_view(self, body: dict) -> dict:
+        """What the button would ask for, shown before it's sent."""
+        found = self._practice(body)
+        return {"title": found["title"], "targets": found["targets"], "steps": found["about"]["steps"],
+                "kind": found["form"]["kind"], "count": found["form"]["count"], "most": MAX_REQUESTED_PROBLEMS}
+
+    def request_practice(self, body: dict) -> dict:
+        """The Statistics page's Practice buttons. It becomes a request to Claude like the New form's."""
+        found = self._practice(body)
+        form = self._clean_form({**found["form"], "count": body.get("count") or found["form"]["count"]}, practice=True)
+        return self._add_request({**form, "practice": found["about"]})
+
+    def _clean_form(self, form: dict, practice: bool = False) -> dict:
         if form.get("kind") == "course":
             return Engine._clean_course_form(form)
         clean = {key: str(form.get(key) or "").strip()
@@ -803,7 +830,8 @@ class Engine:
             raise UserError("Give the topics, upload your reference files or choose a library class for the quiz.")
         if kind not in ("worksheet", "quiz") and not (covered or files):
             raise UserError("Give the sections or topics it should cover, or upload the files it's from.")
-        if kind == "worksheet" and "steps" in types and not clean["typed"] and not ((clean["book"] or files or clean["library_class"]) and covered):
+        # Practice builds on problems the student already has, which may have come without a textbook.
+        if kind == "worksheet" and "steps" in types and not practice and not clean["typed"] and not ((clean["book"] or files or clean["library_class"]) and covered):
             raise UserError("Give the textbook and the sections or topics, or type your own problems.")
         if kind == "worksheet" and "steps" not in types and not (covered or clean["library_class"] or files):
             raise UserError("Give the sections or topics, upload your reference files or choose library files.")
@@ -849,8 +877,10 @@ class Engine:
         self.emit({"event": "prompt", "id": request["id"], "text": prompts.new_set(request["form"], request["id"])})
 
     def request_set(self, form: dict) -> dict:
-        request = {"id": uuid.uuid4().hex[:12], "created_at": time.time(),
-                   "form": self._clean_form(form), "state": "waiting"}
+        return self._add_request(self._clean_form(form))
+
+    def _add_request(self, form: dict) -> dict:
+        request = {"id": uuid.uuid4().hex[:12], "created_at": time.time(), "form": form, "state": "waiting"}
         with self.lock:
             write_json(self._requests_path, [*self._load_requests(), request])
         self._send_request(request)

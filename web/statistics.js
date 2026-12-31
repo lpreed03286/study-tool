@@ -20,12 +20,48 @@ function statsMeter(score) {
   return el("div", { class: `stats-meter ${score.level}`, "aria-hidden": "true" }, el("span", { style: `width:${score.percent}%` }));
 }
 
-function statsRow(row, href, more = "") {
+const statsPlace = () => ({ class: statsAt.get("class") || "", topic: statsAt.get("part") || "", kind: statsAt.get("kind") || "" });
+
+function practiceButton(place, text = "Practice", what = "") {
+  return el("button", { type: "button", class: "stats-practice", text, "aria-label": what && `Practice ${what}`,
+    onclick: () => openPractice({ ...statsPlace(), ...place }).catch((error) => toast(error.message)) });
+}
+
+async function openPractice(place) {
+  const plan = await api(`/api/practice?${new URLSearchParams(place)}`);
+  const quiz = plan.kind === "quiz";
+  $("practice-title").innerHTML = `Practice: ${richText(plan.title)}`;
+  $("practice-about").replaceChildren(
+    el("p", { text: "It goes over:" }), el("ul", {}, ...plan.targets.map((row) => el("li", { html: `${richText(row.name)} <span class="muted">${row.right} of ${row.total} right</span>` }))),
+    !quiz && !place.step && el("p", { class: "muted", text: `Steps you slip on: ${plan.steps.join(", ")}` }) || "");
+  $("practice-count-name").textContent = quiz ? "How many questions" : "How many problems";
+  $("practice-count").max = plan.most;
+  $("practice-count").value = plan.count;
+  $("practice-error").hidden = true;
+  $("practice-form").onsubmit = async (event) => {
+    event.preventDefault();
+    $("practice-submit").disabled = true;
+    try {
+      await api("/api/action", { method: "POST", body: JSON.stringify({ action: "practice", ...place, count: $("practice-count").value }) });
+      location.href = homeAddress();  // The dashboard shows it being made, then opens it.
+    } catch (error) {
+      $("practice-error").textContent = error.message;
+      $("practice-error").hidden = false;
+    } finally {
+      $("practice-submit").disabled = false;
+    }
+  };
+  $("practice-dialog").showModal();
+}
+
+// `by` names what a Practice button on the row picks, for rows that aren't links.
+function statsRow(row, href, more = "", by = "") {
   const name = el("div", {}, el("div", { class: "name", html: richText(row.name) }),
     el("span", { class: `stats-level ${row.level}`, text: LEVEL_WORDS[row.level] }),
     more && el("span", { class: "stats-level", text: ` · ${more}` }));
-  return el(href ? "a" : "div", { class: "stats-row", href, "data-key": row.key }, name, statsMeter(row),
-    el("div", { class: "count", text: `${row.right} of ${row.total} · ${row.percent}%` }));
+  return el(href ? "a" : "div", { class: `stats-row${by ? " with-practice" : ""}`, href, "data-key": row.key }, name, statsMeter(row),
+    el("div", { class: "count", text: `${row.right} of ${row.total} · ${row.percent}%` }),
+    by && row.right < row.total && practiceButton({ [by]: row.key }, "Practice", row.name));
 }
 
 function statsCard(title, ...inside) {
@@ -82,8 +118,8 @@ function statsSteps(view) {
   const rest = view.steps.filter((row) => !judged.slice(0, STEPS_SHOWN).includes(row));
   if (!view.steps.length) return null;
   return statsCard("Where you slip", el("p", { class: "muted", text: "Each step of a solution, or kind of question, weakest first." }),
-    ...judged.slice(0, STEPS_SHOWN).map((row) => statsRow(row)),
-    rest.length && el("details", {}, el("summary", { text: judged.length ? `The other ${rest.length}` : `All ${rest.length}, with few answers each` }), ...rest.map((row) => statsRow(row))));
+    ...judged.slice(0, STEPS_SHOWN).map((row) => statsRow(row, null, "", "step")),
+    rest.length && el("details", {}, el("summary", { text: judged.length ? `The other ${rest.length}` : `All ${rest.length}, with few answers each` }), ...rest.map((row) => statsRow(row, null, "", "step"))));
 }
 
 function statsMiss(miss) {
@@ -111,11 +147,14 @@ function renderStatistics(view) {
     history.replaceState(null, "", `${location.pathname}?${statsAt}`);
     loadStatistics().catch((error) => toast(error.message));
   });
+  const canPractice = view.level !== "all" && view.missed_total;
   const head = el("div", { class: "stats-head" }, el("div", {}, crumbs, el("h2", { html: richText(title) })),
-    (view.kinds.length > 1 || view.kind) && el("label", {}, document.createTextNode("Show"), pick));
+    el("div", { class: "stats-actions" }, (view.kinds.length > 1 || view.kind) && el("label", {}, document.createTextNode("Show"), pick),
+      canPractice && practiceButton({}, view.level === "class" ? "Practice weak spots" : "Practice this")));
+  if (canPractice) head.querySelector(".stats-practice").classList.add("primary");
 
   const empty = !view.summary.total && el("p", { class: "muted", text: "No answers here yet. Answer a question in a worksheet, quiz or course and it shows up." });
-  const list = (rows, none) => (rows.length ? rows.map((row) => statsRow(row, view.level === "class" && statisticsAddress({ ...place, part: row.key }))) : [el("p", { class: "muted", text: none })]);
+  const list = (rows, none) => (rows.length ? rows.map((row) => statsRow(row, view.level === "class" && statisticsAddress({ ...place, part: row.key }), "", view.level === "topic" && row.level === "weak" && "sort")) : [el("p", { class: "muted", text: none })]);
   const body = [];
   if (empty) body.push(empty);
   else if (view.level === "all") {
@@ -128,7 +167,7 @@ function renderStatistics(view) {
         el("div", { id: "stats-strengths" }, statsCard("Strengths", ...list(view.strengths, `Nothing yet. A strength shows here after ${view.enough} answers.`)))),
       statsWeeks(view),
       el("div", { id: "stats-groups" }, statsCard(inside, ...view.groups.map((row) => statsRow(row, view.level === "class" && statisticsAddress({ ...place, part: row.key }),
-        (row.sections || []).length ? `section ${row.sections.join(", ")}` : "")))),
+        (row.sections || []).length ? `section ${row.sections.join(", ")}` : "", view.level === "topic" && "sort")))),
       statsSteps(view));
     if (view.missed.length) {
       body.push(statsCard("Missed on the first try",
@@ -149,5 +188,6 @@ async function startStatistics() {
   setupTheme();
   document.title = "Statistics";
   $("home-title").textContent = "Statistics";
+  $("practice-cancel").addEventListener("click", () => $("practice-dialog").close());
   await loadStatistics();
 }

@@ -122,6 +122,22 @@
     </form>
   </dialog>
 
+  <dialog id="practice-dialog">
+    <form id="practice-form">
+      <h2 id="practice-title">Practice</h2>
+      <p class="muted">Claude makes new questions aimed at what you missed. It uses your Claude usage.</p>
+      <div id="practice-about"></div>
+      <label><span id="practice-count-name">How many problems</span>
+        <input id="practice-count" type="number" min="1" step="1" required>
+      </label>
+      <p id="practice-error" role="alert" hidden></p>
+      <menu>
+        <button type="button" id="practice-cancel">Cancel</button>
+        <button type="submit" id="practice-submit" class="primary">Make it</button>
+      </menu>
+    </form>
+  </dialog>
+
   <dialog id="new-dialog">
     <form id="new-form">
       <h2>Make something new</h2>

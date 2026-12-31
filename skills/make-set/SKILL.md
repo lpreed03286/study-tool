@@ -65,7 +65,7 @@ A method whose answers can't be verified by substitution into an ODE needs `plan
 
 ## 4. Pick the mix
 
-For generated problems, call `study_plan` with the methods and the problem count. Follow its `allocation`: it weights the set toward the student's weak spots. For a weak `step_type`, choose problems that make that step substantial. Tell the student which weak spots you weighted toward.
+If the request says it's practice for the student's weak spots, it already lists what to cover: follow that list, skip `study_plan`, and use the topic names it gives exactly. Otherwise, for generated problems, call `study_plan` with the methods and the problem count. Follow its `allocation`: it weights the set toward the student's weak spots. For a weak `step_type`, choose problems that make that step substantial. Tell the student which weak spots you weighted toward.
 
 ## 5. Set the difficulty
 

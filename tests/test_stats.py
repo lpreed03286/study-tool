@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
 import stats  # noqa: E402
+from engine import UserError  # noqa: E402
 from test_engine import FO, UC, make_set, workers, world  # noqa: E402, F401
 
 NOW = datetime(2026, 3, 18, 12).timestamp()  # A Wednesday.
@@ -145,3 +146,78 @@ def test_every_way_of_answering_is_written_down(world):  # noqa: F811
     assert page["summary"]["total"] == len(exam) and page["weeks"][-1]["total"] == len(exam), "closing the exam keeps its answers"
     engine.delete_items([{"kind": "set", "id": exam_set}])
     assert stats.view(engine.data, kind="exam")["summary"]["total"] == 0
+
+
+def practiced(engine, claude, **place):
+    engine.request_practice(place)
+    return claude.asks[-1]["text"]
+
+
+def test_practice_asks_for_the_weak_kinds_by_name_and_never_a_problem_already_made(tmp_path):
+    five = [step(f"s{n}", type="trial_form") for n in range(5)]
+    miss = {"attempts": 2, "last_wrong": "y=2"}
+    save_set(tmp_path, "one", {"p1": ("frobenius", "Case 1", five), "p2": ("frobenius", "Case 2", five), "p3": ("frobenius", "Case 3", five[:1])},
+             {**{("p1", f"s{n}"): ({} if n else miss) for n in range(5)}, **{("p2", f"s{n}"): miss for n in range(5)}, ("p3", "s0"): miss},
+             textbook={"name": "Kreyszig", "edition": 10})
+    save_set(tmp_path, "unanswered", {"p1": ("frobenius", "Case 9", five[:1])}, {})
+    path = tmp_path / "sets" / "unanswered.json"
+    path.write_text(path.read_text().replace('"statement": "y"', '"statement": "never answered"'))
+    plan = stats.practice(tmp_path, "mae 692", "frobenius")
+    assert [t["name"] for t in plan["targets"]] == ["Case 2", "Case 3"], "Case 1 is strong already, and one miss still counts"
+    assert plan["form"]["kind"] == "worksheet" and plan["form"]["book"] == "Kreyszig" and plan["form"]["edition"] == "10" and plan["form"]["topics"] == "2.7"
+    assert set(plan["about"]["known"]) == {"y", "never answered"} and plan["about"]["methods"] == ["frobenius"]
+    assert len(plan["about"]["missed"]) == 3, "at most two from one problem"
+    assert [t["name"] for t in stats.practice(tmp_path, "mae 692", "frobenius", "case 1")["targets"]] == ["Case 1"], "asked for by name"
+    assert stats.practice(tmp_path, "mae 692")["title"] == "Frobenius" and stats.practice(tmp_path, "mae 692", step="trial form")["about"]["only_step"] == "Trial form"
+    assert stats.practice(tmp_path, "mae 692", "exact") is None and stats.practice(tmp_path, "mae 692", kind="quiz") is None
+
+
+def test_a_practice_worksheet_reaches_claude_like_the_new_form_and_can_be_retried(world):  # noqa: F811
+    engine, claude = world
+    set_id = make_set(engine, topic="MATH 201")
+    engine.submit(set_id, "p1", "char_eq", "r^2+3r+7=0")
+    with pytest.raises(UserError, match="nothing missed"):
+        engine.request_practice({"class": "math 201", "topic": "first order linear"})
+    shown = engine.practice_view({"class": "math 201"})
+    assert shown["kind"] == "worksheet" and shown["count"] == 4 and shown["targets"][0]["name"] == "Undetermined coefficients"
+    text = practiced(engine, claude, **{"class": "math 201", "topic": "undetermined coefficients", "count": 3})
+    for wanted in ("make-set skill", "Practice button", "Topic: MATH 201", "Kreyszig", "Nonhomogeneous linear ODEs", "Use these methods: undetermined_coefficients",
+                   "replaces study_plan", "Characteristic equation", "I answered: r^2+3r+7=0", "don't reuse them", UC["statement"], "concept questions: 3", "request_id"):
+        assert wanted in text, wanted
+    request = engine.home_view()["requests"][-1]
+    assert request["form"]["practice"]["title"] == "Undetermined coefficients" and request["state"] == "waiting"
+    engine.request_failed(request["id"], "stopped")
+    engine.retry_request(request["id"])
+    assert claude.asks[-1]["text"] == text
+    with pytest.raises(UserError, match="from 1 to"):
+        engine.request_practice({"class": "math 201", "count": 500})
+
+
+def test_a_practice_quiz_keeps_to_the_same_sources(world, monkeypatch, tmp_path):  # noqa: F811
+    engine, claude = world
+    web = step("q1", "discussion", type="course_short_answer", objective_text="The wind", sources=[{"kind": "web", "url": "https://example.org/fire"}])
+    truth = step("q2", "multiple_choice", type="course_choice", options=["True", "False"], objective_text="The wind", sources=[{"kind": "library", "file_id": "abc"}])
+    wrong = {"attempts": 1, "correct": False, "own": {"work": "Rain\nand luck"}}
+    save_set(engine.data, "quiz", {"p1": ("course_items", "x", [web])}, {("p1", "q1"): wrong}, topic="Fires")
+    text = practiced(engine, claude, **{"class": "fires"})
+    for wanted in ("make-quiz skill", "The wind", "objective", "I answered: Rain and luck", "use web sources", "https://example.org/fire", "only these, spread across the quiz: written answers"):
+        assert wanted in text, wanted
+    assert "study_plan" not in text
+    (tmp_path / "in.txt").write_text("The wind dropped and the fire stopped.")
+    monkeypatch.setitem(truth["sources"][0], "file_id", engine.library.add(tmp_path / "in.txt", "Fire.txt", {"class_name": "Fires"})["id"])
+    save_set(engine.data, "quiz", {"p1": ("course_items", "x", [truth])}, {("p1", "q2"): {**wrong, "own": None, "last_wrong": "choices: 1"}}, topic="Fires")
+    text = practiced(engine, claude, **{"class": "fires"})
+    assert "every file in my library for the topic Fires" in text and "web sources" not in text and "true or false" in text and "I answered: False" in text
+
+
+def test_answering_the_practice_counts_toward_the_same_weak_spot_with_a_date(world):  # noqa: F811
+    engine, _ = world
+    first = make_set(engine, [UC], topic="MATH 201")
+    engine.submit(first, "p1", "char_eq", "r^2+3r+7=0")
+    about = stats.practice(engine.data, "math 201", "undetermined coefficients")["about"]
+    # What Claude makes from the message: the method and names as given, and a new problem.
+    again = make_set(engine, [{**UC, "statement": "y''+3y'+2y=6e^{x}", "topic": about["kinds"][0], "method": about["methods"][0]}], topic="math 201", title="Practice")
+    engine.submit(again, "p1", "char_eq", "r^2+3r+2=0")
+    page = stats.view(engine.data, "math 201", "undetermined coefficients")
+    assert [(g["name"], g["right"], g["total"]) for g in page["groups"]] == [(UC["topic"], 1, 2)]
+    assert page["undated"] == 0 and page["weeks"][-1]["total"] == 2 and page["recent"]["total"] == 2
