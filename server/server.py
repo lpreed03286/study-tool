@@ -222,6 +222,10 @@ class App:
             return engine.delete_library_file(body.get("id", ""))
         if action == "request_set":
             return engine.request_set(body.get("form") or {})
+        if action == "save_exam":
+            return engine.save_exam(body)
+        if action == "delete_exam":
+            return engine.delete_exam(body)
         if action == "set_reviews":
             return engine.set_reviews(body)
         if action == "practice":
@@ -493,7 +497,7 @@ def make_handler(app: App):
                 if url.path == "/api/statistics":
                     return self._json(stats.view(app.engine.data, query.get("class", ""), query.get("topic", ""), query.get("kind", "")))
                 if url.path == "/api/due":
-                    return self._json({"due": stats.due_count(app.engine.data)})
+                    return self._json(stats.coming_up(app.engine.data))
                 if url.path == "/api/practice":
                     return self._json(app.engine.practice_view(query))
                 if url.path == "/api/system":

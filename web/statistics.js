@@ -5,6 +5,7 @@
 
 const statsAt = new URLSearchParams(location.search);
 const LEVEL_WORDS = { strong: "Strong", steady: "Getting there", weak: "Needs work", few: "Not enough yet" };
+const EXAM_WORDS = { ready: "Ready", refresh: "Strong, but needs a refresh", steady: "Getting there", weak: "Needs work", few: "Not enough yet", untried: "Not tried yet" };
 const STEPS_SHOWN = 6;
 const DUE_SHOWN = 5;
 
@@ -31,11 +32,13 @@ function practiceButton(place, text = "Practice", what = "") {
 async function openPractice(place) {
   const plan = await api(`/api/practice?${new URLSearchParams(place)}`);
   const quiz = plan.kind === "quiz";
-  $("practice-title").innerHTML = `${plan.review ? "Review" : "Practice"}: ${richText(plan.title)}`;
-  $("practice-why").textContent = plan.review ? "Claude makes a few new questions on what you studied before, so it sticks. It uses your Claude usage."
+  $("practice-title").innerHTML = `${plan.mock ? "Practice exam" : plan.review ? "Review" : "Practice"}: ${richText(plan.title)}`;
+  $("practice-why").textContent = plan.mock ? "Claude makes a set with every topic on this exam. Turn on Exam mode when you open it, for a time limit and no hints. It uses your Claude usage."
+    : plan.exam ? "Claude makes new questions on the topics you aren't ready for. It uses your Claude usage."
+    : plan.review ? "Claude makes a few new questions on what you studied before, so it sticks. It uses your Claude usage."
     : "Claude makes new questions aimed at what you missed. It uses your Claude usage.";
   $("practice-about").replaceChildren(
-    el("p", { text: "It goes over:" }), el("ul", {}, ...plan.targets.map((row) => el("li", { html: `${richText(row.name)} <span class="muted">${row.right} of ${row.total} right</span>` }))),
+    el("p", { text: "It goes over:" }), el("ul", {}, ...plan.targets.map((row) => el("li", { html: `${richText(row.name)} <span class="muted">${row.tried ? `${row.right} of ${row.total} right` : "not tried yet"}</span>` }))),
     !quiz && !place.step && plan.steps.length && el("p", { class: "muted", text: `Steps you slip on: ${plan.steps.join(", ")}` }) || "");
   $("practice-count-name").textContent = quiz ? "How many questions" : "How many problems";
   $("practice-count").max = plan.most;
@@ -114,6 +117,84 @@ function reviewNote(view) {
   const [row] = view.reviews;
   if (!row) return "";
   return row.off ? "Reviews are off" : row.due ? "Due for review" : `Next review ${weekName(row.on)}`;
+}
+
+const inDays = (days) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`);
+
+function examWhen(exam) {
+  if (exam.days === null) return "No date set";
+  if (exam.days < 0) return `Was ${weekName(exam.date)}`;
+  return `${weekName(exam.date)}, ${inDays(exam.days)}`;
+}
+
+function examRow(row, exam) {
+  const href = row.total ? statisticsAddress({ class: exam.class, part: row.key }) : null;
+  const level = { ready: "strong", refresh: "strong", weak: "weak" }[row.state] || "";
+  return el("div", { class: "stats-row with-practice", "data-key": row.key, "data-state": row.state },
+    el("div", {}, el(href ? "a" : "span", { class: "name", href, html: richText(row.name) }), el("div", { class: `stats-level ${level}`, text: EXAM_WORDS[row.state] })),
+    statsMeter(row), el("div", { class: "count", text: row.total ? `${row.right} of ${row.total} · ${row.percent}%` : "" }),
+    row.state !== "ready" && practiceButton({ class: exam.class, topic: row.key, kind: "", exam: exam.id }, "Practice", row.name));
+}
+
+function examBlock(exam, view) {
+  const later = exam.rows.slice(DUE_SHOWN);
+  const ready = exam.rows.length && exam.ready === exam.rows.length;
+  return el("div", { class: "exam-block", "data-exam": exam.id },
+    el("div", { class: "exam-name" }, el("strong", { text: exam.name }), el("span", { class: "muted", text: `${examWhen(exam)} · ${exam.ready} of ${exam.rows.length} topics ready` })),
+    ...exam.rows.slice(0, DUE_SHOWN).map((row) => examRow(row, exam)),
+    later.length && el("details", {}, el("summary", { text: `${later.length} more` }), ...later.map((row) => examRow(row, exam))),
+    el("div", { class: "stats-actions" },
+      exam.rows.length && !ready && practiceButton({ topic: "", kind: "", exam: exam.id }, "Practice what's not ready"),
+      exam.rows.length && practiceButton({ topic: "", kind: "", exam: exam.id, mock: "1" }, "Make a practice exam"),
+      el("button", { type: "button", class: "stats-reviews", text: "Change exam", onclick: () => openExam(view, exam) })));
+}
+
+function readinessCard(view) {
+  if (view.level === "all") {
+    const ahead = view.exams.filter((exam) => exam.days === null || exam.days >= 0);
+    return ahead.length ? el("div", { id: "stats-exams" }, statsCard("Exam readiness", ...ahead.map((exam) =>
+      el("a", { class: "stats-miss", href: statisticsAddress({ class: exam.class }) }, el("div", { class: "name", text: exam.name }),
+        el("div", { class: "muted", text: `${exam.class_name} · ${examWhen(exam)} · ${exam.ready} of ${exam.rows.length} topics ready` }))))) : null;
+  }
+  if (view.level !== "class") return null;
+  return el("div", { id: "stats-exams" }, statsCard("Exam readiness",
+    !view.exams.length && el("p", { class: "muted", text: "Add an exam to see which of its topics you're ready for, and practice the rest." }),
+    view.exams.length && el("p", { class: "muted", text: "Ready means 75% or more of your latest 20 answers were right on the first try, and it isn't due for review." }),
+    ...view.exams.map((exam) => examBlock(exam, view)),
+    el("div", { class: "stats-actions" }, el("button", { type: "button", class: "stats-reviews", text: "Add an exam", onclick: () => openExam(view) }))));
+}
+
+function openExam(view, exam = null) {
+  const act = (body) => api("/api/action", { method: "POST", body: JSON.stringify(body) });
+  const done = async (work) => {
+    try {
+      await work();
+      $("study-exam-dialog").close();
+      await loadStatistics();
+    } catch (error) {
+      $("study-exam-error").textContent = error.message;
+      $("study-exam-error").hidden = false;
+    }
+  };
+  $("study-exam-title").textContent = exam ? "Change exam" : "Add an exam";
+  $("study-exam-name").value = exam ? exam.name : "";
+  $("study-exam-date").value = exam ? exam.date : "";
+  $("study-exam-error").hidden = true;
+  $("study-exam-delete").hidden = !exam;
+  $("study-exam-topics").replaceChildren(...view.exam_topics.map((topic) => el("label", { class: "check" },
+    el("input", { type: "checkbox", value: topic.key, checked: !exam || exam.topics.includes(topic.key) }), document.createTextNode(` ${topic.name}`))));
+  $("study-exam-all").onclick = () => {
+    const boxes = [...$("study-exam-topics").querySelectorAll("input")];
+    const on = !boxes.every((box) => box.checked);
+    for (const box of boxes) box.checked = on;
+  };
+  $("study-exam-delete").onclick = () => done(() => act({ action: "delete_exam", id: exam.id }));
+  $("study-exam-form").onsubmit = (event) => {
+    event.preventDefault();
+    done(() => act({ action: "save_exam", class: statsPlace().class, id: exam ? exam.id : "", name: $("study-exam-name").value, date: $("study-exam-date").value,
+      topics: [...$("study-exam-topics").querySelectorAll("input:checked")].map((box) => box.value) }));
+  };
+  $("study-exam-dialog").showModal();
 }
 
 async function setReviews(place, on) {
@@ -208,14 +289,14 @@ function renderStatistics(view) {
   const body = [];
   if (empty) body.push(empty);
   else if (view.level === "all") {
-    body.push(statsTiles(view), reviewCard(view), statsWeeks(view), el("h2", { text: "Classes and topics" }), ...view.groups.map((row) => classCard(row, view.kind)));
+    body.push(statsTiles(view), readinessCard(view), reviewCard(view), statsWeeks(view), el("h2", { text: "Classes and topics" }), ...view.groups.map((row) => classCard(row, view.kind)));
   } else {
     const inside = view.level === "class" ? "Topics" : "Kinds of problem";
     body.push(statsTiles(view),
       el("div", { class: "stats-pair" },
         el("div", { id: "stats-next" }, statsCard("Study next", ...list(view.next, `Nothing stands out. A weak spot shows here after ${view.enough} answers.`))),
         el("div", { id: "stats-strengths" }, statsCard("Strengths", ...list(view.strengths, `Nothing yet. A strength shows here after ${view.enough} answers.`)))),
-      reviewCard(view), statsWeeks(view),
+      readinessCard(view), reviewCard(view), statsWeeks(view),
       el("div", { id: "stats-groups" }, statsCard(inside, ...view.groups.map((row) => statsRow(row, view.level === "class" && statisticsAddress({ ...place, part: row.key }),
         (row.sections || []).length ? `section ${row.sections.join(", ")}` : "", view.level === "topic" && "sort")))),
       statsSteps(view));
@@ -238,6 +319,7 @@ async function startStatistics() {
   setupTheme();
   document.title = "Statistics";
   $("home-title").textContent = "Statistics";
+  $("study-exam-cancel").addEventListener("click", () => $("study-exam-dialog").close());
   $("practice-cancel").addEventListener("click", () => $("practice-dialog").close());
   await loadStatistics();
 }

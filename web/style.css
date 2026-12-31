@@ -91,12 +91,12 @@ body {
 .icon-button svg { width: 18px; height: 18px; }
 #book { color: var(--muted); font-size: 14px; }
 
-select, input[type="number"], input[type="text"], input[type="search"], textarea, button {
+select, input[type="number"], input[type="text"], input[type="search"], input[type="date"], textarea, button {
   font: inherit;
   color: inherit;
 }
 
-select, input[type="number"], input[type="text"], input[type="search"], textarea {
+select, input[type="number"], input[type="text"], input[type="search"], input[type="date"], textarea {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -437,7 +437,7 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 #new-form .reveal { margin: 2px 0 10px 26px; }
 #new-form .reveal .drop-zone { margin-bottom: 4px !important; }
 #new-form menu { margin-top: 12px; }
-#new-error, #practice-error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 12px 0 0; }
+#new-error, #practice-error, #study-exam-error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 12px 0 0; }
 @media (max-width: 480px) { .form-pair { grid-template-columns: 1fr; } }
 
 .add-form { display: grid; gap: 8px; }
@@ -740,10 +740,17 @@ a.stats-row:hover, a.stats-row:focus-visible { background: var(--soft); }
 .stats-row.with-practice { grid-template-columns: minmax(0, 1fr) 160px 120px 84px; }
 .stats-practice, .stats-reviews { font-size: 14px; }
 .stats-row a.name { color: inherit; font-weight: 600; }
-#stats-due .stats-actions { margin-top: 10px; }
+:is(#stats-due, #stats-exams) .stats-actions { margin-top: 10px; }
+.exam-block { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.exam-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 4px; }
+.exam-topics-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+#study-exam-topics { margin-bottom: 14px; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+#study-exam-topics label { margin: 6px 0; }
+#study-exam-topics input { width: auto; margin: 0; }
+#study-exam-delete { margin-right: auto; }
 .due-note { display: block; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--accent); }
 .stats-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-#practice-dialog { width: min(460px, calc(100vw - 32px)); max-width: none; }
+#practice-dialog, #study-exam-dialog { width: min(460px, calc(100vw - 32px)); max-width: none; }
 #practice-dialog ul { margin: 6px 0; padding-left: 20px; }
 .stats-row .name { overflow-wrap: anywhere; }
 a.stats-row .name { font-weight: 600; }

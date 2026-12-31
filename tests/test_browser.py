@@ -328,6 +328,7 @@ def test_slider_changes_the_current_problem_live(page):
 
 
 def test_exam_mode(page):
+    assert page.locator(".problem-card .meta .chip").count() >= 1, "the method's name shows while practicing"
     page.locator("#exam-toggle").click()
     page.locator("#exam-minutes").fill("30")
     page.locator("#exam-dialog button.primary").click()
@@ -338,6 +339,7 @@ def test_exam_mode(page):
     assert page.locator("math-field[data-step]").count() >= 11
     assert page.locator("[data-action='hint']").count() == 0
     assert page.locator("[data-action='explain']").count() == 0
+    assert page.locator(".problem-card .meta").count() == 0, "picking the method is part of an exam"
     assert not page.locator("#fade-row").is_visible()
     page.screenshot(path=SHOTS / "8-exam.png", full_page=True)
     first = page.locator("math-field[data-step='char_eq']")
@@ -1818,6 +1820,47 @@ def test_a_due_topic_shows_on_the_dashboard_and_can_be_reviewed_or_stopped(page,
     finally:
         for path, text in kept.items():
             path.write_text(text)
+
+
+def test_an_exam_is_added_shows_whats_ready_and_makes_a_practice_exam(page, server):
+    solve(page, "char_eq", "r^2", RIGHT, "+3r+2=0")
+    page.goto(f"{server.url}&statistics=1&class=kreyszig+advanced+engineering+mathematics")
+    page.locator("#stats-exams button", has_text="Add an exam").click()
+    page.fill("#study-exam-name", "Midterm")
+    page.fill("#study-exam-date", time.strftime("%Y-%m-%d", time.localtime(time.time() + 86400)))
+    assert page.locator("#study-exam-topics input:checked").count() == page.locator("#study-exam-topics input").count() >= 2
+    page.screenshot(path=SHOTS / "43-exam-dialog.png")
+    page.locator("#study-exam-all").click()
+    page.locator("#study-exam-form button[type=submit]").click()
+    page.wait_for_function("document.getElementById('study-exam-error').textContent.includes('at least one topic')")
+    page.errors.clear()  # The refusal above was on purpose.
+    page.locator("#study-exam-all").click()
+    page.locator("#study-exam-form button[type=submit]").click()
+    block = page.locator(".exam-block", has_text="Midterm")
+    block.wait_for()
+    assert "tomorrow" in block.inner_text() and "topics ready" in block.inner_text()
+    assert block.locator(".stats-row").count() == page.locator("#study-exam-topics input").count()
+    for row in block.locator(".stats-row").all():
+        if row.is_visible():
+            assert row.locator(".name").evaluate("n => n.closest('div').getBoundingClientRect().width") > 150
+    page.screenshot(path=SHOTS / "44-exam.png", full_page=True)
+
+    page.goto(server.url)
+    page.locator(".due-note", has_text="Midterm is tomorrow").click()
+    block.locator("button", has_text="Make a practice exam").click()
+    page.locator("#practice-dialog").wait_for()
+    assert page.locator("#practice-title").inner_text() == "Practice exam: Midterm"
+    page.locator("#practice-submit").click()
+    waiting = page.locator(".set-row[data-request]", has_text="Practice exam: Midterm")
+    waiting.wait_for()
+    assert "practice exam for Midterm" in server.prompts[-1]["text"]
+    waiting.locator("button", has_text="Dismiss").click()
+
+    page.goto(f"{server.url}&statistics=1&class=kreyszig+advanced+engineering+mathematics")
+    block.locator("button", has_text="Change exam").click()
+    assert page.locator("#study-exam-name").input_value() == "Midterm"
+    page.locator("#study-exam-delete").click()
+    block.wait_for(state="detached")
 
 
 def test_statistics_filter_by_kind_and_keep_it_while_moving(page, server):

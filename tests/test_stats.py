@@ -1,5 +1,6 @@
 """The Statistics page's numbers: what counts as right, how answers group, and the dated history."""
 import json
+import re
 import sys
 import time
 from datetime import datetime
@@ -308,3 +309,94 @@ def test_concept_questions_come_back_as_concept_questions(world, review):  # noq
     assert "Kinds of questions, only these, spread across the quiz: concept questions" in text and "step-by-step" not in text and "Number of questions: 4" in text
     mixed = practiced(engine, claude, **{"class": "mae 692", "review": review})
     assert "step-by-step problems and concept questions" in mixed and "Leave out the concept" not in mixed
+
+
+def exam_class(data, monkeypatch):
+    """One topic in each state an exam can show, all in MAE 692."""
+    five = [step(f"s{n}") for n in range(5)]
+    many = [step(f"s{n}") for n in range(30)]
+    miss = {"attempts": 2, "last_wrong": "x"}
+    problems = {"weak": ("exact", "Exact ODE", five), "steady": ("bernoulli", "Bernoulli ODE", five), "old": ("separable", "Separable ODE", five),
+                "good": ("frobenius", "Case 1", many), "few": ("ode_to_system", "Convert", five[:1]), "new": ("linear_system", "Saddle", five)}
+    results = {**{("weak", f"s{n}"): miss for n in range(5)}, **{("steady", f"s{n}"): ({} if n < 3 else miss) for n in range(5)},
+               **{("old", f"s{n}"): {} for n in range(5)}, ("few", "s0"): {}, **{("good", f"s{n}"): (miss if n < 14 else {}) for n in range(30)}}
+    save_set(data, "one", problems, results, textbook={"name": "Kreyszig"})
+    for n in range(30):  # Fourteen misses last month, then sixteen right yesterday.
+        past(data, monkeypatch, NOW - (30 if n < 14 else 1) * 86400 + n, "one", "good", f"s{n}", n >= 14, 1)
+
+
+def test_exam_readiness_goes_by_the_latest_answers_and_what_to_do_first(tmp_path, monkeypatch):
+    exam_class(tmp_path, monkeypatch)
+    keys = list(stats.class_topics(tmp_path, "mae 692"))
+    assert len(keys) == 6
+    made = stats.save_exam(tmp_path, "mae 692", "  Final  exam ", "2026-03-25", [*keys, "made up"])
+    ahead = stats.readiness(tmp_path, NOW)[0]
+    assert (ahead["name"], ahead["days"], ahead["ready"], ahead["class_name"]) == ("Final exam", 7, 1, "MAE 692")
+    assert [(r["name"], r["state"]) for r in ahead["rows"]] == [("Exact", "weak"), ("Linear system", "untried"), ("ODE to system", "few"),
+                                                               ("Bernoulli", "steady"), ("Separable", "refresh"), ("Frobenius", "ready")]
+    good = ahead["rows"][-1]
+    assert (good["right"], good["total"]) == (16, 20), "the oldest ten don't count anymore"
+    assert stats.view(tmp_path, "mae 692", now=NOW)["exams"][0]["id"] == made["id"] and stats.view(tmp_path, "mae 692", "exact", now=NOW)["exams"] == []
+    assert stats.view(tmp_path, "mae 692", now=NOW)["exam_topics"][0] == {"key": "bernoulli", "name": "Bernoulli"}
+    later = NOW + 6 * 86400  # It went well on time, so it had a 7 day wait from yesterday.
+    assert stats.readiness(tmp_path, later)[0]["ready"] == 0, "ready topics come due for review too"
+
+
+def test_exams_are_saved_changed_ordered_and_deleted(tmp_path, monkeypatch):
+    exam_class(tmp_path, monkeypatch)
+    for name, day, topics, wrong in (("", "", ["exact"], "name"), ("Quiz", "soon", ["exact"], "date"), ("Quiz", "", ["nope"], "topic")):
+        with pytest.raises(ValueError, match=wrong):
+            stats.save_exam(tmp_path, "mae 692", name, day, topics)
+    past_one = stats.save_exam(tmp_path, "mae 692", "Midterm", "2026-03-01", ["exact"])
+    undated = stats.save_exam(tmp_path, "mae 692", "Someday", "", ["exact"])
+    stats.save_exam(tmp_path, "mae 692", "Final", "2026-05-01", ["exact"])
+    assert [e["name"] for e in stats.readiness(tmp_path, NOW)] == ["Final", "Someday", "Midterm"]
+    stats.save_exam(tmp_path, "mae 692", "Makeup", "2026-03-19", ["frobenius"], undated["id"])
+    assert [(e["name"], e["days"]) for e in stats.readiness(tmp_path, NOW)][0] == ("Makeup", 1)
+    monkeypatch.setattr(stats.time, "time", lambda: NOW)
+    assert stats.coming_up(tmp_path)["exam"] == {"name": "Makeup", "days": 1, "ready": 1, "topics": 1, "class": "mae 692"}
+    stats.delete_exam(tmp_path, past_one["id"])
+    with pytest.raises(ValueError, match="gone"):
+        stats.save_exam(tmp_path, "mae 692", "Midterm", "", ["exact"], past_one["id"])
+    assert len(stats.exams(tmp_path)) == 2
+
+
+def test_practicing_for_an_exam_covers_whats_not_ready_and_a_practice_exam_covers_all(world, monkeypatch):  # noqa: F811
+    engine, claude = world
+    exam_class(engine.data, monkeypatch)
+    monkeypatch.setattr(stats.time, "time", lambda: NOW)
+    keys = list(stats.class_topics(engine.data, "mae 692"))
+    exam = engine.save_exam({"class": "mae 692", "name": "Final", "date": "2026-03-25", "topics": keys})["id"]
+    shown = engine.practice_view({"class": "mae 692", "exam": exam})
+    assert [(t["name"], t["tried"]) for t in shown["targets"]] == [("Exact", True), ("Linear system", False), ("ODE to system", True)] and shown["count"] == 4
+    text = practiced(engine, claude, **{"class": "mae 692", "exam": exam})
+    assert "not ready for" in text and "Title: Practice: Final" in text and "Saddle" in text and "separable" not in text
+    one = engine.practice_view({"class": "mae 692", "exam": exam, "topic": "linear system"})
+    assert [t["name"] for t in one["targets"]] == ["Linear system"] and one["title"] == "Linear system, for Final" and one["steps"] == []
+    mock = engine.practice_view({"class": "mae 692", "exam": exam, "mock": "1"})
+    assert mock["mock"] and mock["count"] == 6 and len(mock["targets"]) == 6
+    text = practiced(engine, claude, **{"class": "mae 692", "exam": exam, "mock": "1"})
+    for wanted in ("practice exam for Final", "exam mode", "gives away the method", "Title: Practice exam: Final", "Exact ODE", "Bernoulli ODE", "Separable ODE", "Case 1", "Convert", "Saddle"):
+        assert wanted in text, wanted
+    assert "slip on" not in text and "<missed>" not in text and mock["steps"] == [], "a real exam isn't tilted to weak spots"
+    ready = engine.save_exam({"class": "mae 692", "name": "Easy", "topics": ["frobenius"]})["id"]
+    with pytest.raises(UserError, match="ready"):
+        engine.practice_view({"class": "mae 692", "exam": ready})
+
+
+def test_a_practice_exam_holds_quiz_topics_and_problems_together(world):  # noqa: F811
+    engine, claude = world
+    save_set(engine.data, "one", {"p1": ("exact", "Exact ODE", [step("a")]), "p2": ("concept_questions", "Which", [step("b", "discussion", type="concept_question")])}, {}, textbook={"name": "Kreyszig"})
+    save_set(engine.data, "two", {"p1": ("course_items", "x", [step("q", "numeric", type="course_numeric", objective_text="Units")])}, {})
+    exam = engine.save_exam({"class": "mae 692", "name": "Final", "topics": list(stats.class_topics(engine.data, "mae 692"))})["id"]
+    shown = engine.practice_view({"class": "mae 692", "exam": exam, "mock": "1"})
+    assert shown["kind"] == "worksheet" and len(shown["targets"]) == 3 and shown["count"] == 2, "concept questions are extra"
+    text = practiced(engine, claude, **{"class": "mae 692", "exam": exam, "mock": "1"})
+    assert "step-by-step problems, concept questions and numeric answers" in text and "put them in the course_items problem" in text and "Units" in text
+
+
+def test_no_two_page_scripts_use_the_same_name():
+    """The page's scripts share one set of names, so a second function quietly replaces the first."""
+    web = Path(__file__).resolve().parent.parent / "web"
+    names = [n for path in sorted(web.glob("*.js")) for n in re.findall(r"^(?:async )?(?:function|const|let|class) +(\w+)", path.read_text(), re.M)]
+    assert len(names) > 100 and sorted({n for n in names if names.count(n) > 1}) == []

@@ -47,6 +47,8 @@ const HELP_GROUPS = [
           "[[Practice weak spots]] on a class and [[Practice this]] on a topic ask Claude for new questions aimed at what you missed. A Practice button on one kind of problem, or one step, keeps to just that. You choose how many before anything is sent, and it shows up on the dashboard.",
           "Due for review brings a topic back 3 days after you studied it, then after 7, 16, 35 and 90 days while it goes well. Getting under 60% right starts it over, and studying early doesn't skip ahead. A day needs 3 answers to count. The dashboard says when something is due.",
           "[[Review a mix]] asks Claude for a short set over up to three due topics. [[Stop reviews here]] ends them for a class or topic you're done with, and [[Turn reviews on]] brings them back.",
+          "Exam readiness: on a class, press [[Add an exam]], give it a name, a date if you have one, and its topics. A topic is ready when 75% or more of your latest 20 answers on it were right on the first try and it isn't due for review. It doesn't predict a grade.",
+          "[[Practice what's not ready]] covers up to three of an exam's weakest topics, including ones you haven't tried. [[Make a practice exam]] covers all of them, to take with Exam mode on. An exam within 14 days shows on the dashboard.",
           "Each answer is saved with its date, so progress over time starts with the version that added this page. Earlier work counts everywhere else.",
           "Exams count from this version on. Deleting a worksheet or quiz takes its answers out of the statistics.",
         ],
@@ -172,7 +174,7 @@ const HELP_GROUPS = [
       },
       {
         id: "exam", title: "Exam mode",
-        what: "[[Exam mode]] opens every step at once, with an optional time limit and no hints. Nothing is graded until you submit, and your practice progress is kept.",
+        what: "[[Exam mode]] opens every step at once, with an optional time limit, no hints and no method names. Nothing is graded until you submit, and your practice progress is kept.",
         example: "Tick [[Exam mode]], set 45 minutes and press [[Start exam]]. When you're done, press [[Submit exam for grading]] to see your score by step type, then [[Back to practice]].",
         how: [
           "Use it after practicing, to find out what you can do without help.",

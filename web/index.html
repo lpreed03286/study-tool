@@ -122,6 +122,23 @@
     </form>
   </dialog>
 
+  <dialog id="study-exam-dialog">
+    <form id="study-exam-form">
+      <h2 id="study-exam-title">Add an exam</h2>
+      <label>Name <input id="study-exam-name" type="text" maxlength="80" required placeholder="Midterm" autocomplete="off"></label>
+      <label>Date (optional) <input id="study-exam-date" type="date"></label>
+      <div class="exam-topics-head"><span>Topics on it</span><button type="button" id="study-exam-all">All or none</button></div>
+      <p class="muted">A topic is listed once a worksheet or quiz of yours has it.</p>
+      <div id="study-exam-topics"></div>
+      <p id="study-exam-error" role="alert" hidden></p>
+      <menu>
+        <button type="button" id="study-exam-delete" class="danger">Delete exam</button>
+        <button type="button" id="study-exam-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
   <dialog id="practice-dialog">
     <form id="practice-form">
       <h2 id="practice-title">Practice</h2>

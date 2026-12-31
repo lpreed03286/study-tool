@@ -309,7 +309,8 @@ function problemCard(problem, inExam) {
   if (course) return courseProblemCard(card, problem, course, inExam);
   const facts = [problem.topic, problem.section && `Section ${problem.section}`].filter(Boolean).join(" · ");
   if (problem.context) card.append(el("p", { class: "context", html: richText(problem.context) }));
-  if (facts || problem.method) {
+  // In an exam, choosing the method is part of the question, so its name stays off the page.
+  if (!inExam && (facts || problem.method)) {
     const meta = el("div", { class: "meta", text: facts });
     meta.append(el("span", { class: "chip", text: methodName(problem.method) }));
     if (problem.origin === "generated") meta.append(el("span", { class: "chip warn", text: "generated: confirm the topic matches your book" }));
@@ -1316,7 +1317,7 @@ function requestRow(request) {
   const stopped = request.state === "failed";
   const name = form.kind === "course" ? form.goal
     : form.kind === "revise_doc" ? `Changes to ${form.title}`
-      : form.practice ? `${form.practice.review ? "Review" : "Practice"}: ${form.practice.title}`
+      : form.practice ? `${form.practice.mock ? "Practice exam" : form.practice.review ? "Review" : "Practice"}: ${form.practice.title}`
       : COURSE_ASK_NAMES[form.kind] ? [COURSE_ASK_NAMES[form.kind], form.section].filter(Boolean).join(" ")
         : [form.topics || "Your own problems", bookName({ name: form.book, edition: form.edition })].filter(Boolean).join(" \u00b7 ");
   const message = stopped ? `This didn't finish: ${request.reason}` : "Claude is making this. If it has a question, it'll ask in your terminal.";
@@ -1549,10 +1550,13 @@ async function loadHome() {
 
 // Shown on the dashboard, because a review only helps if you see that it's due.
 async function showDue() {
-  const { due } = await api("/api/due");
-  if (!due) return;
-  $("main").querySelector(".dashboard").prepend(el("a", { class: "due-note", href: statisticsAddress(),
-    text: `${due} topic${due === 1 ? " is" : "s are"} due for review` }));
+  const { due, exam } = await api("/api/due");
+  const box = $("main").querySelector(".dashboard");
+  if (due) box.prepend(el("a", { class: "due-note", href: statisticsAddress(), text: `${due} topic${due === 1 ? " is" : "s are"} due for review` }));
+  if (exam) {
+    box.prepend(el("a", { class: "due-note", href: statisticsAddress({ class: exam.class }),
+      text: `${exam.name} is ${inDays(exam.days)}: ${exam.ready} of ${exam.topics} topics ready` }));
+  }
 }
 
 async function changeRequest(action, id) {

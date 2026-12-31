@@ -782,8 +782,11 @@ class Engine:
 
     def _practice(self, body: dict) -> dict:
         place = {key: str(body.get(key) or "") for key in ("topic", "sort", "step", "kind")}
-        review = body.get("review") in (True, "1")
-        found = stats.practice(self.data, str(body.get("class") or ""), **place, review=review)
+        review, mock = body.get("review") in (True, "1"), body.get("mock") in (True, "1")
+        exam = str(body.get("exam") or "")
+        found = stats.practice(self.data, str(body.get("class") or ""), **place, review=review, exam=exam, mock=mock)
+        if not found and exam:
+            raise UserError("Everything on this exam is ready, so there's nothing to catch up on.")
         if not found:
             raise UserError("Nothing here is due for review." if review else "There's nothing missed here to practice.")
         cited = found.pop("sources")
@@ -799,7 +802,21 @@ class Engine:
         """What the button would ask for, shown before it's sent."""
         found = self._practice(body)
         return {"title": found["title"], "targets": found["targets"], "steps": found["about"]["steps"],
-                "review": found["about"]["review"], "kind": found["form"]["kind"], "count": found["form"]["count"], "most": MAX_REQUESTED_PROBLEMS}
+                "review": found["about"]["review"], "exam": found["about"]["exam"], "mock": found["about"]["mock"], "kind": found["form"]["kind"], "count": found["form"]["count"], "most": MAX_REQUESTED_PROBLEMS}
+
+    def save_exam(self, body: dict) -> dict:
+        topics = body.get("topics")
+        with self.lock:
+            try:
+                return stats.save_exam(self.data, str(body.get("class") or ""), body.get("name") or "", str(body.get("date") or ""),
+                                       [str(t) for t in topics] if isinstance(topics, list) else [], str(body.get("id") or ""))
+            except ValueError as problem:
+                raise UserError(str(problem))
+
+    def delete_exam(self, body: dict) -> dict:
+        with self.lock:
+            stats.delete_exam(self.data, str(body.get("id") or ""))
+        return {"ok": True}
 
     def set_reviews(self, body: dict) -> dict:
         class_key, topic = str(body.get("class") or ""), str(body.get("topic") or "")

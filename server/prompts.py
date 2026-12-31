@@ -115,16 +115,26 @@ def _practice_lines(form: dict) -> list[str]:
     if not about:
         return []
     quiz = form["kind"] == "quiz"
-    review = about.get("review")
-    lines = [("This is a short review of things I studied a while ago. Cover only these, starting from the first, with at least one "
-              f"{'question' if quiz else 'problem'} from each of {'; '.join(about['topics'])}, and mix their order: " if review
-              else "This is practice for my weak spots, so spread it over these and nothing else, the first ones most: ")
-             + "; ".join(about["kinds"]) + ".",
-             f"Title: {'Review' if review else 'Practice'}: {about['title']}",
+    review, exam = about.get("review"), about.get("exam")
+    each = f"at least one {'question' if quiz else 'problem'} from each of {'; '.join(about['topics'])}"
+    if about.get("mock"):
+        opening = (f"This is a practice exam for {exam}, which I'll take with exam mode on. Make it like a real exam: {each}, in a mixed order, "
+                   "nothing in a problem's text that gives away the method, and these kinds: ")
+    elif exam:
+        opening = f"I'm getting ready for {exam}, and these are the parts I'm not ready for. Cover only these, the first ones most, with {each}: "
+    elif review:
+        opening = f"This is a short review of things I studied a while ago. Cover only these, starting from the first, with {each}, and mix their order: "
+    else:
+        opening = "This is practice for my weak spots, so spread it over these and nothing else, the first ones most: "
+    lines = [(opening + "; ".join(about["kinds"]) + "."),
+             f"Title: {'Practice exam' if about.get('mock') else 'Review' if review else 'Practice'}: {about['title']}",
              ("Give each problem one of these as its section, spelled the same: " if quiz else "Use these methods: ")
              + "; ".join(about["topics"] if quiz else about["methods"]) + ".",
              f"Give each {'question' if quiz else 'problem'} the name from the first list that it practices as its {'objective' if quiz else 'topic'}, "
              "spelled the same, because my statistics group by it."]
+    if not quiz and about.get("item_topics"):
+        lines.append(f"These come from my quizzes, so put them in the course_items problem, one course_items problem for each, with the name as its section: "
+                     f"{'; '.join(about['item_topics'])}. There, the name from the first list is each question's objective.")
     if not quiz and not (about["steps"] or about["only_step"]):
         lines.append("This list replaces study_plan's allocation.")
     elif not quiz:
