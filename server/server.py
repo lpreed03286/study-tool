@@ -468,7 +468,7 @@ def make_handler(app: App):
                 if url.path == "/api/files":
                     return self._json(app.engine.library_view())
                 if url.path == "/api/files/search":
-                    return self._json(app.engine.library.search(query.get("q", ""), limit=200))
+                    return self._json(app.engine.library.search(query.get("q", ""), limit=200, narrow=True))
                 if url.path == "/api/doc":
                     return self._json(app.engine.load_doc(query["id"]))
                 if url.path == "/api/doc_questions":

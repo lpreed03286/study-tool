@@ -286,7 +286,7 @@ const HELP_GROUPS = [
         what: "Search looks through file names and the text inside your files. Filter by topic, area, type or status, and sort by recently added, name, topic, area, type or length.",
         example: "Search for standing wave, and each matching file lists the pages it's on. Click a page to open the file there.",
         how: [
-          "Every word you search for has to be on the page, so start with one or two words.",
+          "Word endings don't matter, so shock also finds shocks. Pages with every word you typed are listed, or the closest ones if no page has them all.",
           "Scans and handwriting can't be searched until Claude has read them.",
           "[[Edit details]] fixes a file's topic, area or type.",
           "[[Delete]] removes the library's copy and stops any source links to it from working. Your original stays where it is.",

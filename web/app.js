@@ -2375,7 +2375,7 @@ function buildLibraryFilters() {
 async function runLibrarySearch(query) {
   shelf.query = query;
   shelf.hits = null;
-  if (query && /[a-z0-9]/i.test(query)) {
+  if (query && /[\p{L}\p{N}\p{Sm}\p{So}]/u.test(query)) {
     const asked = query;
     try {
       const { hits } = await api(`/api/files/search?${new URLSearchParams({ q: query })}`);

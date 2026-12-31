@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -19,6 +20,7 @@ import zipfile
 from pathlib import Path
 
 from programs import program
+from search_index import SearchIndex, words
 from storage import read_json, write_json
 
 OFFICE = {".pptx", ".ppt", ".odp", ".docx", ".doc", ".odt", ".rtf"}
@@ -35,7 +37,6 @@ MIN_PAGE_WORDS = 12  # A page with a picture and fewer words than this is probab
 TEXT_PART_CHARS = 3000
 MAX_READ_PAGES = 40
 OUTLINE_CHARS = 80
-SNIPPET_CHARS = 220
 CONVERT_SECONDS = 180
 DETAILS = ("class_name", "class_number", "subject", "doc_type")
 
@@ -108,6 +109,7 @@ class Library:
     def __init__(self, data: Path):
         self.root = Path(data) / "library"
         self.lock = threading.RLock()
+        self.index: SearchIndex | None = None  # Built by the first search.
 
     # --- Paths ---------------------------------------------------------------
 
@@ -385,31 +387,28 @@ class Library:
     def _unread(self, entry: dict) -> list[int]:
         return [page for page in entry["needs_reading"] if not self._page_path(entry["id"], page, True).exists()]
 
-    def search(self, query: str, class_name: str = "", file_id: str = "", limit: int = 30) -> dict:
-        terms = list(dict.fromkeys(_words(query)))
-        if not terms:
+    def search(self, query: str, class_name: str = "", file_id: str = "", limit: int = 30, narrow: bool = False) -> dict:
+        """The pages that fit the words best, whether or not they have them all. With narrow, only
+        the pages with every word when there are any, for someone looking through a list."""
+        if not words(query):
             raise LibraryError("Give some words to search for.")
-        phrase = " ".join(_words(query))
-        hits = []
-        for entry in self._files_in(class_name, file_id):
-            for page in range(1, entry["pages"] + 1):
-                text = self._page_text(entry["id"], page)
-                words = _words(text)
-                if not all(term in words for term in terms):
-                    continue
-                score = sum(words.count(term) for term in terms) + (100 if phrase in " ".join(words) else 0)
-                hits.append((score, entry, page, text))
-        hits.sort(key=lambda hit: -hit[0])
-        return {"total": len(hits), "hits": [
-            {"file": entry["id"], "name": entry["name"], "class": class_label(entry), "unit": entry["unit"],
-             "page": page, "snippet": self._snippet(text, terms)} for _, entry, page, text in hits[:limit]]}
-
-    @staticmethod
-    def _snippet(text: str, terms: list[str]) -> str:
-        flat = " ".join(text.split())
-        found = re.search(r"\b" + re.escape(terms[0]) + r"\b", flat, re.I)
-        start = max(0, found.start() - SNIPPET_CHARS // 2) if found else 0
-        return flat[start:start + SNIPPET_CHARS]
+        with self.lock:
+            entries = {entry["id"]: entry for entry in self._files_in(class_name, file_id)}
+            try:
+                self.index = self.index or SearchIndex()
+                self.index.refresh(self.all(), self._folder, self._page_text)
+                found = self.index.find(query, set(entries))
+            except sqlite3.OperationalError as problem:
+                self.index = None
+                raise LibraryError(f"The library search couldn't run, because this Python's SQLite said: {problem}")
+        full = [hit for hit in found if hit["all_words"]]
+        if narrow and full:
+            found = full
+        return {"total": len(found), "with_every_word": len(full), "hits": [
+            {"file": hit["file"], "name": entries[hit["file"]]["name"], "class": class_label(entries[hit["file"]]),
+             "unit": entries[hit["file"]]["unit"], "page": hit["page"], "every_word": hit["all_words"],
+             "snippet": hit["snippet"]}
+            for hit in found[:limit]]}
 
     def save_index(self, file_id: str, summary: str, topics: list[dict], descriptions: list[dict], name: str = "") -> dict:
         if not str(summary or "").strip():

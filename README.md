@@ -65,6 +65,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/worker.py        the process that does the math, so it can be killed
     server/prompts.py       what Claude is asked
     server/library.py       the library: saved text, search and overviews
+    server/search_index.py  ranked search over the saved pages, built in memory
     server/sources.py       opens each cited page and checks its quote
     server/documents.py     study guides and equation sheets: plots, examples, drawings
     server/courses.py       courses: syllabus rules, unlocking, mastery and the overview

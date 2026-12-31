@@ -399,7 +399,7 @@ const TOOLS: ToolDefinition[] = [
   },
   {
     name: 'library_search',
-    description: "Searches the saved text of the student's library, and gives the file, page and a snippet for each match. Every word must be on the page.",
+    description: "Searches the saved text of the student's library, and gives the file, page and a snippet for the 30 pages that fit best, best first. Ask in a few specific words or a short question; word endings don't matter, and rarer words count for more. A page needn't have every word (every_word says whether it does), so read a page before relying on it, and try other words for the idea if none fits. Pictures not read yet can't be found.",
     inputSchema: {
       type: 'object',
       properties: {

@@ -60,17 +60,75 @@ def test_a_pdf_is_saved_with_its_text_page_by_page(library, tmp_path):
 
 
 @needs_pdf
-def test_search_finds_the_right_page_needs_every_word_and_ranks_exact_phrases_first(library, tmp_path):
+def test_search_finds_the_right_page_and_ranks_the_best_first(library, tmp_path):
     entry = add(library, tmp_path)
     found = library.search("antinodes nodes")
     assert found["total"] == 1 and found["hits"][0]["page"] == 2 and found["hits"][0]["file"] == entry["id"] and "nodes" in found["hits"][0]["snippet"]
-    assert library.search("antinodes resonance")["total"] == 0
+    split = library.search("antinodes resonance")
+    assert {hit["page"] for hit in split["hits"]} == {2, 3} and split["with_every_word"] == 0, "no page has both, so each comes back"
     other = add(library, tmp_path, "other.pdf", ["natural frequency of the system appears on this page once again today",
                                                   "frequency here and natural over there, on a page with other words in it"], class_name="Other", class_number="")
     assert [hit["file"] for hit in library.search("natural frequency", class_name="Other")["hits"]] == [other["id"]] * 2
     assert library.search("natural frequency", file_id=entry["id"])["hits"][0]["page"] == 3
     with pytest.raises(LibraryError, match="words to search"):
         library.search("  !! ")
+
+
+def saved(library, name, pages, topics=(), file_id=None):
+    """A library file with these pages, without needing a PDF."""
+    file_id = file_id or f"{len(library.all()):012x}"
+    folder = library._folder(file_id)
+    (folder / "pages").mkdir(parents=True, exist_ok=True)
+    for number, text in enumerate(pages, 1):
+        library._page_path(file_id, number).write_text(text)
+    library._save({"id": file_id, "name": name, "ext": ".pdf", "unit": "page", "pages": len(pages), "class_name": "Shop", "class_number": "",
+                   "subject": "", "doc_type": "", "needs_reading": [], "indexed_at": None, "summary": "", "topics": list(topics), "added_at": 1.0})
+    return file_id
+
+
+def pages_of(library, query, **options):
+    return [(hit["file"], hit["page"]) for hit in library.search(query, **options)["hits"]]
+
+
+def test_search_answers_a_question_and_any_form_of_a_word(library):
+    waves = saved(library, "Notes.pdf", ["Oblique shocks form on a wedge at supersonic speed.", "The boundary layer grows along a plate.",
+                                         "What is the grade for this class and how is it made"])
+    assert pages_of(library, "what is an oblique shock?")[0] == (waves, 1)
+    assert pages_of(library, "boundary layers") == [(waves, 2)]
+    assert pages_of(library, "how is it") == [(waves, 3)], "only common words still search"
+    assert library.search("wedge plate", narrow=True)["total"] == 2 and library.search("oblique wedge plate", file_id=waves)["with_every_word"] == 0
+    assert library.search("boundary plate wedge layer", narrow=True)["total"] == 2
+    assert library.search("boundary layer", narrow=True)["total"] == 1
+
+
+def test_search_reads_symbols_ligatures_and_split_words(library):
+    part = saved(library, "Drawing.pdf", ["\u2316 \u23000.5 \u24c2 A B C", "coe\ufb03cient of fric-\ntion", "the angle \U0001d703 and \u03b2"])
+    assert pages_of(library, "true position") == [(part, 1)] and pages_of(library, "maximum material condition") == [(part, 1)]
+    assert pages_of(library, "\u2300") == [(part, 1)] and pages_of(library, "coefficient friction") == [(part, 2)]
+    assert pages_of(library, "theta") == [(part, 3)] == pages_of(library, "\u03b2")
+    assert "\u2316" in library.search("true position")["hits"][0]["snippet"], "what it shows still reads like the page"
+
+
+def test_search_uses_the_name_and_topics_and_treats_the_query_as_plain_words(library):
+    one = saved(library, "Tolerance_stack-up.pdf", ["words here", "more words"], [{"topic": "Datum shift", "pages": "2"}])
+    assert pages_of(library, "stack") == [(one, 1), (one, 2)] and pages_of(library, "datum shift") == [(one, 2)]
+    for odd in ('words" OR "x', "NEAR(words here)", "text:words", "words*", "-words", "NOT words"):
+        assert (one, 1) in pages_of(library, odd)
+    with pytest.raises(LibraryError):
+        library.search('"')
+
+
+def test_search_follows_files_that_change_arrive_or_go(library):
+    one = saved(library, "One.pdf", ["alpha page"])
+    assert pages_of(library, "bravo") == []
+    saved(library, "One.pdf", ["bravo page now longer"], [{"topic": "New", "pages": "1"}], one)
+    assert pages_of(library, "bravo") == [(one, 1)] and pages_of(library, "alpha") == []
+    two = saved(library, "Two.pdf", ["bravo again"])  # as when a sync brings it in
+    assert {file for file, _ in pages_of(library, "bravo")} == {one, two}
+    library.save_index(two, "A file", [{"topic": "Charlie", "pages": "1"}], [{"page": 1, "text": "a delta wing drawing"}])
+    assert pages_of(library, "charlie") == [(two, 1)] == pages_of(library, "delta wing")
+    library.delete(one)
+    assert pages_of(library, "bravo") == [(two, 1)]
 
 
 @needs_pdf
