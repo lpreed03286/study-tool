@@ -248,6 +248,14 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { displ
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.points { list-style: none; margin: 10px 0 0; padding: 0; }
+.points li { display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 5px 0; }
+.point-mark { font-weight: 600; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.points [data-met="yes"] .point-mark { color: var(--good); }
+.points [data-met="partly"] .point-mark { color: var(--warn); }
+.points [data-met="no"] .point-mark { color: var(--bad); }
+.point-quote { display: block; color: var(--muted); font-size: 14px; }
+.graded-how { margin: 0 0 6px; font-size: 14px; }
 .note-box h4 { margin: 0 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .note-box p { margin: 0; }
 .note-box p + p { margin-top: 6px; }

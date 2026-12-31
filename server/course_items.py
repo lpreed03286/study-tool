@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import re
 
+import written
 from methods import NotApplicable, make_step
 
 KINDS = ("multiple_choice", "numeric", "short_answer")
@@ -80,7 +81,10 @@ def _short_step(step_id: str, item: dict) -> dict:
                      {"kind": "discussion", "concept": True}, item["nudge"], item["method_hint"])
     step["answer_format"] = "text"
     step["figures"] = []
-    return step
+    try:
+        return {**step, **written.check_item(item)}
+    except ValueError as problem:
+        raise NotApplicable(str(problem)) from None
 
 
 BUILDERS = {"multiple_choice": _choice_step, "numeric": _numeric_step, "short_answer": _short_step}

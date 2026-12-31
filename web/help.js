@@ -158,6 +158,8 @@ const HELP_GROUPS = [
         example: "Which methods can get you a general solution of a nonhomogeneous ODE from the homogeneous one? Answer in a sentence or two.",
         how: [
           "Answer in your own words, and be specific. A vague answer won't pass.",
+          "Written answers are marked point by point, with your own words shown next to each point they earned. The [[Written answers]] menu sets how strict that is: Strict is pass or fail, Standard gives partial credit and counts as right from 75%, and Lenient counts as right from half. It applies to answers you submit from then on.",
+          "If your answer could be read two ways, Claude asks what you meant once, and it doesn't count as a try. In exam mode it grades what you wrote.",
           "SymPy can't check written answers, so treat these reference answers as less certain than the math keys. The page tells you when that applies.",
           "To leave them out of a new worksheet, say so in the focus box.",
         ],

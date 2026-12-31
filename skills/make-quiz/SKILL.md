@@ -33,7 +33,11 @@ Work passage first: find the passage, then write the question it answers. Don't 
 - Use the reference's own terms, names, dates and numbers. Don't swap in a synonym, update a figure or "correct" the reference. If you think a reference is wrong, tell the student in the terminal and leave the question out.
 - **Multiple choice:** 4 options unless the topic only has fewer. One right answer, unless the passage lists several (then use several `correct` indices and say "Choose all that apply"). Wrong options should be plausible: things from elsewhere in the references, or common confusions. None of them may be right under some reading of the references, and none is "all of the above" or "none of the above". Vary where the right answer sits.
 - **True or false:** a `multiple_choice` item with `options: ["True", "False"]` and the prompt as a statement. The statement is either the passage's claim or a clear change to it, never a half-truth or a trick of wording.
-- **Short answer (written):** answerable in a sentence or two. The reference `answer` is close to the passage's wording. Claude judges replies against it, so say what a complete answer must include.
+- **Short answer (written):** answerable in a sentence or two. The reference `answer` is close to the passage's wording. Also give:
+  - `points`: the 1 to 5 separate things a complete answer has to say, each one short sentence. Claude marks each point and the server adds up the credit. Include only what the prompt asks for, so nobody loses credit for something they weren't asked. If the prompt wants two reasons, say "two" in it.
+  - `mistakes` (optional): wrong ideas students often have here.
+  - `grading`: how strict to be with this question. `strict` is pass or fail with every point needed, for definitions, rules, safety limits and anything that's wrong if it's nearly right. `standard` gives partial credit and counts as right from 75%, for most explanations. `lenient` credits the main idea and counts as right from half, for opinions, comparisons and first looks at a topic.
+  - If the student chose one strictness for the whole quiz, pass it to `create_set` as `grading` and leave it off the questions.
 - **Numeric:** `answer`, `unit` and a `tolerance`, with the number from the references or computed from values in them.
 - `nudge` points to where in the material to look without giving the answer. `method_hint` names the idea or term. `objective` is the topic or reference section, so results group by it.
 
@@ -67,7 +71,7 @@ A request from the New form brings its files along anyway. The server refuses an
       "nudge": "It was the first of the three.", "method_hint": "The Reconstruction amendments, in order.",
       "sources": [{"title": "Week 3 slides", "library": "f1a2", "page": 4, "quote": "..."}]},
      {"kind": "short_answer", "prompt": "What did the Freedmen's Bureau do?", "objective": "Freedmen's Bureau",
-      "answer": "...", "nudge": "...", "method_hint": "...", "sources": [...]}]}]}
+      "answer": "...", "points": ["...", "..."], "grading": "standard", "nudge": "...", "method_hint": "...", "sources": [...]}]}]}
 ```
 
 `textbook.name` is the topic or the main reference, since the page shows it. `section` is the reference's chapter, week or section, or the topic if it has none: one per problem, so a quiz over three sections is three problems. If one problem truly spans several, list them separated by commas (`"2.5, 2.10, 4.3"`), and the page keeps each one separate. `statement` is a short `\text{...}` title for the group.

@@ -8,6 +8,7 @@ import figures
 import systems
 from course_items import SAMPLES as COURSE_SAMPLES, build_course_items
 from grade import dump
+import written
 from methods import (Method, NotApplicable, ODE, combine, constant_names, dy, expr_check, general_step,
                      homogeneous_basis, ivp_steps, make_step, plan, tex)
 from systems import ATTRACTIVE, CENTER, DEGENERATE, IMPROPER, LINE, PROPER, SADDLE, SPIRAL, STABILITIES, STABLE, TYPES, UNSTABLE
@@ -52,6 +53,10 @@ def build_concept_questions(spec: dict, notation: dict) -> dict:
         step = text_step(f"q{number}", "concept_question", question["question"], "Answer in a sentence or two.",
                          question["answer"], [], question["nudge"], question["method_hint"])
         step["check"]["concept"] = True
+        try:
+            step.update(written.check_item(question))
+        except ValueError as problem:
+            raise NotApplicable(f"question {number}: {problem}") from None
         step["sources"] = question.get("sources") or []
         step["own_words"] = bool(question.get("own_words"))
         steps.append(step)

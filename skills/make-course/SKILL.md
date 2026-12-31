@@ -91,7 +91,7 @@ Write 5 to 10 items that cover every objective, using the section's assessment k
 - **Every item:** `kind`, `prompt`, `objective` (copy the section's objective text exactly, since results are grouped by it), `nudge` (doesn't give away the answer), `method_hint` (names the idea to use), and `sources` or `own_words: true`, cited as in make-doc step 6.
 - **`multiple_choice`:** 2 to 8 `options` and `correct`, the index or a list of indices of the right ones, counting from 0. Make the wrong options plausible mistakes, not jokes. If more than one is right, the student is told to pick all that apply.
 - **`numeric`:** `answer` as a number (decimals are fine), a `tolerance` of either `{"absolute": ...}` or `{"relative": ...}`, and a `unit` whenever the quantity has one. The student enters only the number, and the unit is shown beside the box. Say in the prompt what precision is expected, and choose a tolerance that allows reasonable rounding but not a wrong method.
-- **`short_answer`:** a reference `answer`. Claude judges the student's reply by its substance, and the page says so. Use these for "why" and "explain", not for things an exact item can check.
+- **`short_answer`:** a reference `answer`, with `points` and `grading` as the make-quiz skill describes. Claude marks the student's reply point by point, and the page says so. If the student said how strict to be, pass that as `grading` to every `create_set` in the course. Use these for "why" and "explain", not for things an exact item can check.
 
 Work out every numeric answer and every correct option carefully. The server only checks that each key passes its own check and that a wrong answer fails, not that your key is true.
 

@@ -247,6 +247,8 @@ function renderHeader(view) {
     // Pre-filling hands out early steps, which final-answer mode doesn't ask for.
     $("fade").disabled = Boolean(problem.final_only);
   }
+  $("grading-label").hidden = !view.set.written;
+  $("grading").value = view.set.grading || "";
   $("answer-mode-label").hidden = !(problem && problem.final_available);
   manageTimer(exam);
 }
@@ -464,7 +466,11 @@ function correctCard(step) {
   if (step.confidence === "string") chips.append(el("span", { class: "chip warn", text: "matched as text, couldn't parse as math" }));
   if (step.confidence && step.confidence.startsWith("own method")) chips.append(el("span", { class: "chip", text: step.confidence }));
   if (chips.childNodes.length) card.append(chips);
-  if (step.own && step.own.reason) card.append(el("div", { class: "note-box", html: richText(step.own.reason) }));
+  if (step.own && step.own.reason) {
+    card.append(el("div", { class: "note-box" }, step.own.credit < 1 && el("strong", { text: `${creditText(step.own)} credit. ` }), el("span", { html: richText(step.own.reason) })));
+  }
+  const points = pointList(step.own);
+  if (points) card.append(points);
   if (step.own && step.own.work) card.append(el("div", { class: "note-box" }, el("h4", { text: step.input === "discussion" ? "What you wrote" : "Your method" }), el("p", { html: richText(step.own.work) })));
   const citation = sourceRow(step);
   if (citation) card.append(citation);
@@ -680,6 +686,27 @@ function choiceCard(step) {
   return card;
 }
 
+const GRADING_NAMES = { strict: "Strict: every point has to be right", standard: "Partial credit: right from 75%", lenient: "Lenient: right from half the points" };
+const POINT_NAMES = { yes: "Got it", partly: "Partly", no: "Missing" };
+
+// Said before they answer, since how much to write depends on it.
+function gradedHow(step) {
+  if (!step.grading) return null;
+  const count = step.point_count ? `${step.point_count} point${step.point_count === 1 ? "" : "s"} to make. ` : "";
+  return el("p", { class: "muted graded-how", text: `${count}${GRADING_NAMES[step.grading]}.` });
+}
+
+// Each point with the student's own words that earned it. One without its text is still theirs to find.
+function pointList(own) {
+  if (!own || !(own.points || []).length) return null;
+  return el("ul", { class: "points" }, ...own.points.map((point) => el("li", { "data-met": point.met },
+    el("span", { class: "point-mark", text: POINT_NAMES[point.met] }),
+    el("span", {}, el("span", { html: point.text ? richText(point.text) : point.met === "partly" ? "A point you only partly made" : "A point you haven't made yet" }),
+      point.quote && el("span", { class: "point-quote", text: `You wrote: ${point.quote}` })))));
+}
+
+const creditText = (own) => `${Math.round(100 * own.credit)}%`;
+
 function discussionCard(step) {
   const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step));
   card.append(...figureList(step));
@@ -689,8 +716,15 @@ function discussionCard(step) {
   work.value = (own && own.work) || "";
   const submit = el("button", { class: "primary", text: "Submit for Claude to read", "data-action": "own" });
   submit.addEventListener("click", () => runAsk({ action: "own", step: step.id, work: work.value, result: "" }, submit, "Claude is reading..."));
-  card.append(work, el("div", { class: "actions" }, submit, hintButton(step), skipButton(step)));
-  if (own && own.state === "invalid") card.append(el("div", { class: "feedback incorrect", html: richText(own.reason) }));
+  card.append(...[gradedHow(step)].filter(Boolean), work, el("div", { class: "actions" }, submit, hintButton(step), skipButton(step)));
+  if (own && own.state === "invalid") {
+    const partial = own.credit > 0 && own.credit < 1 ? `<strong>${creditText(own)} so far.</strong> ` : "";
+    card.append(el("div", { class: "feedback incorrect", html: partial + richText(own.reason) }), ...[pointList(own)].filter(Boolean));
+  }
+  if (own && own.state === "unclear") {
+    card.append(el("div", { class: "feedback restate" }, el("strong", { text: "Claude isn't sure what you meant. " }), el("span", { html: richText(own.reason) }),
+      el("span", { class: "readback", text: "Add to your answer above and submit it again. This didn't count as a try." })));
+  }
   if (own && own.state === "pending") card.append(el("p", { class: "muted", text: "Waiting on Claude." }));
   card.append(...hintBoxes(step));
   return card;
@@ -758,6 +792,7 @@ function examCard(step, problem) {
   if (step.input === "discussion") {
     card.append(...figureList(step), el("p", { class: "prompt", html: richText(step.prompt) }));
     const work = el("textarea", { "data-exam-discussion": step.id, placeholder: step.placeholder || "Write your discussion. Use $...$ for math." });
+    if (gradedHow(step)) card.append(gradedHow(step));
     work.value = (step.own && step.own.work) || "";
     const key = `discussion-${step.id}`;
     work.addEventListener("input", () => {
@@ -1109,11 +1144,15 @@ function examResults(exam) {
       el("div", { class: "statement", html: renderTex(problem.statement, true) }));
     for (const row of problem.rows) {
       const good = row.status === "correct";
+      const partial = row.credit > 0 && row.credit < 1 ? ` (${creditText(row)} credit)` : "";
       const item = el("div", { class: `result-row ${good ? "correct" : "wrong"}` },
         el("div", {}, el("span", { html: richText(row.label) }),
-          el("span", { class: "mark", text: row.pending ? "  Waiting on Claude" : good ? "  Correct" : row.status === "blank" ? "  Blank" : "  Not correct" })));
+          el("span", { class: "mark", text: row.pending ? "  Waiting on Claude" : good ? `  Correct${partial}` : row.status === "blank" ? "  Blank" : `  Not correct${partial}` })));
       if (row.answer) item.append(el("div", { html: `You wrote: ${renderTex(row.answer)}` }));
       if (row.work) item.append(el("div", { html: `You wrote: ${richText(row.work)}` }));
+      const points = pointList(row);
+      if (points) item.append(points);
+      if (good && partial && row.message) item.append(el("div", { class: "muted", html: richText(row.message) }));
       if (!good && !row.pending) {
         item.append(el("div", { html: `Correct: ${row.key_format === "text" ? richText(row.key) : renderTex(row.key)}` }));
         if (row.message && row.status !== "blank") item.append(el("div", { class: "muted", html: richText(row.message) }));
@@ -1203,6 +1242,11 @@ function setupControls() {
   $("answer-mode").addEventListener("change", async (event) => {
     await saveVisibleDrafts();
     run({ action: "final_only", on: event.target.value === "final" });
+  });
+
+  $("grading").addEventListener("change", async (event) => {
+    await saveVisibleDrafts();
+    run({ action: "grading", level: event.target.value });
   });
 
   $("exam-toggle").addEventListener("change", (event) => {
@@ -1782,6 +1826,10 @@ function chosenTypes() {
     .filter((input) => !input.closest("label").hidden).map((input) => input.value);
 }
 
+document.addEventListener("change", (event) => {
+  if (event.target.name === "new-type") showGradingPick();
+});
+
 // A ticked extra shows its fields; an unticked one hides them and isn't sent.
 function syncReveals() {
   for (const toggle of document.querySelectorAll("#new-form [data-reveals]")) $(toggle.dataset.reveals).hidden = !toggle.checked;
@@ -1808,7 +1856,14 @@ function showKindFields() {
   for (const node of document.querySelectorAll(".only-guide")) node.hidden = kind !== "study_guide";
   for (const node of document.querySelectorAll(".only-course")) node.hidden = kind !== "course";
   for (const node of document.querySelectorAll(".not-course")) node.hidden = kind === "course";
+  showGradingPick();
   showAreaPick();
+}
+
+// Only a set with written answers has anything to be strict about.
+function showGradingPick() {
+  const kind = $("new-kind").value;
+  $("new-grading-label").hidden = !(kind === "worksheet" || kind === "quiz") || !chosenTypes().some((type) => type === "concept" || type === "short_answer");
 }
 
 async function submitNewForm(event) {
@@ -1826,7 +1881,7 @@ async function submitNewForm(event) {
       examples: $("new-examples").checked, figures: $("new-figures").checked,
       book: book.name, edition: book.edition, topics: topicsValue(), topics_decide: sectionsDecided(),
       count: $("new-count").value, difficulty: $("new-difficulty").value,
-      ...(kind === "worksheet" || kind === "quiz" ? { types: chosenTypes() } : {}),
+      ...(kind === "worksheet" || kind === "quiz" ? { types: chosenTypes(), grading: $("new-grading-label").hidden ? "" : $("new-grading").value } : {}),
       focus: $("new-focus-on").checked ? $("new-focus").value : "", typed: $("new-typed-on").checked ? $("new-typed").value : "",
       goal: $("new-goal").value,
     };

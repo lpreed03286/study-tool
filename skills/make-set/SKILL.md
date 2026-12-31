@@ -92,6 +92,7 @@ Unless the student asked not to, or every problem in the set is one they typed, 
 ```
 
 - Write 2 or 3 questions, each answerable in a sentence or two. Ask when a method applies, why it works, how two methods relate, or what a result means in a physical setting. A short word problem can set up the setting, but nothing should need computing.
+- Give each question `points`, and `grading` when `standard` doesn't fit, as the make-quiz skill describes for written answers.
 - Match the set's difficulty, and don't give away a later problem's answer.
 - SymPy can't check these. You write the reference answers, so state only what you're sure of, in the book's terms, and never cite a page or example number from memory. The page tells the student that these answers aren't SymPy-checked, and Claude judges their replies by the mathematics.
 

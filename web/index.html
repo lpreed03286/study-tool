@@ -90,6 +90,14 @@
           <option value="final">Final answer only</option>
         </select>
       </label>
+      <label id="grading-label" hidden>Written answers
+        <select id="grading">
+          <option value="">Each question's own</option>
+          <option value="strict">Strict</option>
+          <option value="standard">Standard</option>
+          <option value="lenient">Lenient</option>
+        </select>
+      </label>
     </div>
   </header>
 
@@ -235,6 +243,14 @@
           </select>
         </label>
       </div>
+      <label id="new-grading-label" hidden>Grading of written answers
+        <select id="new-grading">
+          <option value="">Let Claude choose for each question</option>
+          <option value="strict">Strict: pass or fail</option>
+          <option value="standard">Standard: partial credit</option>
+          <option value="lenient">Lenient: the main idea is enough</option>
+        </select>
+      </label>
       <div class="only-guide form-checks">
         <label class="check"><input id="new-examples" type="checkbox" checked> Include example problems</label>
         <label class="check"><input id="new-figures" type="checkbox" checked> Include plots and diagrams</label>

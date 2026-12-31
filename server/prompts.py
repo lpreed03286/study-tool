@@ -1,6 +1,8 @@
 """What Claude is asked when a step needs judgement instead of a CAS."""
 from __future__ import annotations
 
+import written
+
 FORMAT = ("Speak directly to the student as 'you'. Write plain sentences with math in $...$ using LaTeX. "
           "No Markdown, no headings. "
           "Keep fractions exact and never use decimals.")
@@ -152,12 +154,20 @@ def _practice_lines(form: dict) -> list[str]:
     return lines
 
 
+def _strictness_lines(form: dict, types: list[str]) -> list[str]:
+    """How strictly to grade written answers, when the student chose it for the whole set."""
+    if not form.get("grading") or not {"concept", "short_answer"} & set(types):
+        return []
+    return [f"Grade the written answers this strictly: {form['grading']}. Pass grading \"{form['grading']}\" to create_set."]
+
+
 def _new_quiz(form: dict, request_id: str) -> str:
     lines = [f"Make me a quiz with the make-quiz skill. I asked for it with {_asked_with(form)}.",
              *_source_lines(form), *_practice_lines(form)]
     lines.append(f"Number of questions: {form['count']}")
     types = [t for t in form.get("types") or ["multiple_choice", "short_answer"] if t != "steps"]
     lines.append(f"Kinds of questions, only these, spread across the quiz: {_type_list(types)}")
+    lines += _strictness_lines(form, types)
     if "concept" in types:
         lines.append("Concept questions go first, as one concept_questions problem, as the make-set skill's step 6 describes.")
     lines.append(f"Difficulty: {form['difficulty']}")
@@ -257,6 +267,7 @@ def new_set(form: dict, request_id: str) -> str:
     types = form.get("types") or ["steps", "concept"]
     lines.append(f"Number of problems, not counting the concept questions: {form['count']}")
     lines.append(f"Kinds of questions: {_type_list(types)}")
+    lines += _strictness_lines(form, types)
     if "concept" not in types:
         lines.append("Leave out the concept questions.")
     items = [TYPE_NAMES[t] for t in types if t not in ("steps", "concept")]
@@ -427,45 +438,82 @@ def walkthrough(worksheet: dict, problem: dict, steps: list[dict]) -> dict:
     return {"kind": "walkthrough", "system": _system(worksheet, problem), "prompt": prompt}
 
 
-def judge(worksheet: dict, problem: dict, step: dict, work: str, result: str, cas_note: str) -> dict:
+def judge(worksheet: dict, problem: dict, step: dict, work: str, result: str, cas_note: str,
+          level: str = written.DEFAULT, final: bool = False, asked: str = "") -> dict:
     if step["check"].get("concept"):
-        return concept_answer(worksheet, problem, step, work)
+        return concept_answer(worksheet, problem, step, work, level, final, asked)
     if step["check"]["kind"] == "discussion":
-        return discussion(worksheet, problem, step, work)
+        return discussion(worksheet, problem, step, work, level, final, asked)
     return own_method(worksheet, problem, step, work, result, cas_note)
 
 
-def concept_answer(worksheet: dict, problem: dict, step: dict, work: str) -> dict:
+STRICTNESS = {
+    "strict": "Grade strictly. A point is \"yes\" only if they state it clearly and correctly. Loose wording that could mean something else is \"partly\".",
+    "standard": "A point is \"yes\" if the idea is there and right, in any wording, and \"partly\" if part of it is missing or vague.",
+    "lenient": "Grade leniently. A point is \"yes\" if they have the main idea, even loosely worded or without the details, and \"partly\" if they only touch on it.",
+}
+
+
+def _point_by_point(worksheet: dict, problem: dict, step: dict, level: str, final: bool, asked: str) -> str:
+    """How to grade a written answer. The server adds up the credit, so Claude only marks the points."""
+    known = step.get("points")
+    if known:
+        points = "The points a complete answer needs:\n" + "\n".join(f"{n}. {text}" for n, text in enumerate(known, 1)) + "\n"
+    else:
+        points = (f"First list the separate points a complete answer needs, from 1 to {written.MAX_POINTS}: only what the question itself "
+                  "asks for, not every detail of the reference. Then grade against those.\n")
+    if step.get("mistakes"):
+        points += "Common mistakes to watch for: " + "; ".join(step["mistakes"]) + "\n"
+    can_ask = not final
+    return (
+        points + STRICTNESS[level] + " Otherwise it's \"no\". Something they say that contradicts a point makes that point \"no\". "
+        "Mark what they wrote, not what they probably know, and don't mark down spelling, grammar or length. "
+        + ("If a point could fairly be read as right or as wrong, mark it \"unclear\", and in \"question\" ask one short question about "
+           "what they meant, without hinting at the answer. Don't use it for a point they left out. " if can_ask else "")
+        + (f"You already asked them: {asked} Their answer above is their reply, so decide now. " if asked else "")
+        + 'Reply with ONLY a JSON object: {"points": [{"n": 1, "point": "the point in a few words", "met": "yes", "partly"'
+        + (', "no" or "unclear"' if can_ask else ' or "no"')
+        + ', "quote": "their exact words that earned it, or empty"}], "false": "anything they said that is false, or empty", '
+        + ('"question": "only with an unclear point, or empty", ' if can_ask else "")
+        + '"reason": "under 70 words; say what they got right, and if something is false or missing, say what to look at again '
+          f'without writing the answer out, since they may try again"}}. In "reason": {_format(worksheet, problem)}'
+    )
+
+
+def _passages(step: dict) -> str:
+    quotes = [f'"{s["quote"]}" ({s.get("title") or "source"})' for s in step.get("sources") or [] if s.get("quote")]
+    return "The passage the question was written from, which wins over the reference answer if they disagree: " + "; ".join(quotes) + "\n" if quotes else ""
+
+
+def concept_answer(worksheet: dict, problem: dict, step: dict, work: str,
+                   level: str = written.DEFAULT, final: bool = False, asked: str = "") -> dict:
     made_with, correct, decide = ((f"this {'check' if worksheet.get('course_context') else 'quiz'}", "correct", "substance")
                                   if _any_subject(worksheet, problem)
                                   else ("the worksheet", "mathematically correct", "mathematics"))
     prompt = (
         f"The student was asked: {step['label']}\n"
         f"Their answer:\n<student_answer>{work}</student_answer>\n\n"
-        f"A reference answer written with {made_with}, by Claude and not checked by any computer algebra system: {step['answer']}\n\n"
-        f"Judge whether their answer is {correct} and actually answers the question. Decide by the "
+        f"A reference answer written with {made_with}, by Claude and not checked by any computer algebra system: {step['answer']}\n"
+        + _passages(step)
+        + f"\nGrade whether their answer is {correct} and actually answers the question, point by point. Decide by the "
         f"{decide}, not by matching the reference: their own wording or a different correct answer counts, and if the "
-        "reference itself is wrong, say so. It must say nothing false, and a vague answer that could fit any question "
-        "isn't enough. "
-        'Reply with ONLY a JSON object: {"valid": true or false, "reason": "under 70 words; '
-        'say what they got right, and if invalid, name what is false or missing without writing the answer out, '
-        f'since they will try again"}}. In "reason": {_format(worksheet, problem)}'
+        "reference itself is wrong, say so and grade by what's true.\n"
+        + _point_by_point(worksheet, problem, step, level, final, asked)
     )
     return {"kind": "concept", "system": _system(worksheet, problem), "prompt": prompt}
 
 
-def discussion(worksheet: dict, problem: dict, step: dict, work: str) -> dict:
+def discussion(worksheet: dict, problem: dict, step: dict, work: str,
+               level: str = written.DEFAULT, final: bool = False, asked: str = "") -> dict:
     prompt = (
         _context(problem, step)
         + f"The student's written discussion:\n<student_answer>{work}</student_answer>\n\n"
         + f"Facts computed by the computer algebra system, which are reliable: {step['answer']}\n\n"
-        + "Judge whether the discussion is correct and explains the result. It should identify what the plots show and "
-          "connect that to the mathematics. It doesn't need to match the facts' wording or cover every detail, but it must "
-          "say nothing false about the math and must make the main point about long-term behavior. A bare restatement "
-          "of the type with no explanation isn't enough. "
-          'Reply with ONLY a JSON object: {"valid": true or false, "reason": "under 90 words; '
-          f'say what they got right, and if invalid, name what is false or missing and which part of the plot or their work '
-          f'to look at, without writing the answer out, since they will try again"}}. In "reason": {_format(worksheet, problem)}'
+        + "Grade whether the discussion is correct and explains the result, point by point. It should identify what the plots show and "
+          "connect that to the mathematics, and the main point about long-term behavior is always one of the points. It doesn't need "
+          "to match the facts' wording or cover every detail. A bare restatement of the type with no explanation doesn't earn a point "
+          "that asks why.\n"
+        + _point_by_point(worksheet, problem, step, level, final, asked)
     )
     return {"kind": "discussion", "system": _system(worksheet, problem), "prompt": prompt}
 

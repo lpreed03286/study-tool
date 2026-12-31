@@ -659,7 +659,7 @@ def test_ode_prompts_are_unchanged_and_course_prompts_describe_the_course():
                                    "intention_details": "A band", "end_goal": "Write a song"}}, problem, step, "x")
     assert "learning it for: a project; A band" in aimed["system"] and "Write a song" in aimed["system"]
     assert "differential" not in judged["system"] and "never use decimals" not in judged["prompt"]
-    assert '{"valid": true or false' in judged["prompt"]
+    assert '{"points": [' in judged["prompt"]
 
 
 def test_a_quiz_is_judged_by_its_own_subject(tutor):

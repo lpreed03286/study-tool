@@ -64,6 +64,12 @@ class Server:
                     "doc_question": "The roots are complex, so $y$ oscillates.\n\nThat is why it is underdamped.",
                     "concept": '{"valid": false, "reason": "You named one method, but there is a second one."}'
                     if "only one" in event["prompt"] else '{"valid": true, "reason": "Both methods are right."}'}[event["kind"]]
+            # Point by point, as Claude really replies to a written answer.
+            if event["kind"] == "concept" and "<student_answer>half:" in event["prompt"]:
+                text = json.dumps({"points": [{"n": 1, "met": "yes", "quote": "it falls"}, {"n": 2, "met": "no", "quote": ""}], "reason": "Look at its speed."})
+            elif event["kind"] == "concept" and "<student_answer>unclear:" in event["prompt"]:
+                text = json.dumps({"points": [{"n": 1, "met": "yes", "quote": ""}, {"n": 2, "met": "unclear", "quote": ""}],
+                                   "question": "Which way does it move?", "reason": "r"})
             self.claude_replies.append(event)
             if event["kind"] == "explain":
                 time.sleep(self.explain_delay)
@@ -830,6 +836,56 @@ def test_concept_questions_in_the_slider_and_in_an_exam(server):
     assert answered[0]["status"] == "correct"
     blank = [r for p in rows["problems"] for r in p["rows"] if not r.get("own")]
     assert blank[0]["status"] == "blank"
+
+
+def test_written_answers_show_points_ask_when_unclear_and_follow_the_strictness_menu(server, home):
+    item = {"kind": "short_answer", "prompt": "Why does a satellite stay up?", "objective": "Orbits", "answer": "It falls around Earth.",
+            "points": ["It falls toward Earth", "Its sideways speed carries it past"], "nudge": "n", "method_hint": "m", "own_words": True}
+    made = server.tool("create_set", title="Points", textbook={"name": "Orbits"}, problems=[
+        {"statement": "\\text{Orbits}", "method": "course_items", "section": "1", "topic": "Orbits", "items": [item, {**item, "prompt": "And lower?"}]}])
+    assert made["created"], made
+    home.goto(f"{server.url}&set={made['set']}")
+    card = home.locator("article[data-open-step='q1']")
+    card.wait_for()
+    assert "2 points to make. Partial credit" in card.locator(".graded-how").inner_text()
+
+    def send(text, step="q1"):
+        home.locator(f"textarea[data-discussion='{step}']").fill(text)
+        home.locator(f"article[data-open-step='{step}'] [data-action='own']").click()
+
+    send("unclear: it moves")
+    card.locator(".feedback.restate").wait_for()
+    assert "Which way does it move?" in card.inner_text() and "didn't count as a try" in card.inner_text()
+    send("half: it falls")
+    card.locator(".feedback.incorrect").wait_for()
+    assert "50% so far" in card.inner_text() and "You wrote: it falls" in card.inner_text()
+    assert card.locator(".points li").count() == 2 and "A point you haven't made yet" in card.inner_text() and "sideways" not in card.inner_text()
+    home.screenshot(path=SHOTS / "45-points.png", full_page=True)
+
+    home.locator("#grading").select_option("lenient")
+    home.locator(".graded-how", has_text="Lenient").wait_for()
+    send("half: it falls")
+    done = home.locator("article.step.correct")
+    done.wait_for()
+    assert "50% credit" in done.inner_text() and "Its sideways speed carries it past" in done.inner_text()
+    home.screenshot(path=SHOTS / "46-points-right.png", full_page=True)
+
+    home.locator("#exam-toggle").click()
+    home.locator("#exam-dialog button.primary").click()
+    home.locator("textarea[data-exam-discussion='q1']").fill("half: it falls")
+    home.wait_for_timeout(700)
+    home.locator("button.primary", has_text="Submit exam").click()
+    home.locator(".result-row .points").wait_for(timeout=15000)
+    assert "0.5 / 2 (25%)" in home.locator(".score-big").inner_text() and "Correct (50% credit)" in home.locator("[data-exam-results]").inner_text()
+    home.screenshot(path=SHOTS / "47-points-exam.png", full_page=True)
+
+    home.goto(server.url)
+    home.locator("#new-set").click()
+    assert not home.locator("#new-grading-label").is_visible()
+    home.check("input[name='new-type'][value='short_answer']")
+    assert home.locator("#new-grading-label").is_visible()
+    home.uncheck("input[name='new-type'][value='short_answer']")
+    assert not home.locator("#new-grading-label").is_visible()
 
 
 def fresh_set(server, title):

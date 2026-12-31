@@ -268,6 +268,8 @@ class App:
             return {"view": engine.set_fade(set_id, problem, body.get("fade", 0))}
         if action == "final_only":
             return {"view": engine.set_final_only(set_id, problem, bool(body.get("on")))}
+        if action == "grading":
+            return {"view": engine.set_grading(set_id, problem, body.get("level") or "")}
         if action == "tab":
             return {"view": engine.set_active(set_id, problem)}
         if action == "draft":

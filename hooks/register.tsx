@@ -157,6 +157,11 @@ const TOOLS: ToolDefinition[] = [
           description: 'How hard the generated problems are; textbook unless the student asked otherwise. See the make-set skill.',
         },
         request_id: { type: 'string', description: "From the worksheet page's New form, when the request names one" },
+        grading: {
+          type: 'string',
+          enum: ['strict', 'standard', 'lenient'],
+          description: 'How strictly every written answer in the set is graded. Only when the student chose it; otherwise give each question its own. See the make-quiz skill.',
+        },
         ...TOPIC,
         references: {
           type: 'array',
@@ -199,6 +204,9 @@ const TOOLS: ToolDefinition[] = [
                     answer: { type: 'string', description: 'The reference answer' },
                     nudge: { type: 'string' },
                     method_hint: { type: 'string' },
+                    points: { type: 'array', items: { type: 'string' }, description: 'The 1 to 5 separate things a complete answer has to say. See the make-quiz skill.' },
+                    mistakes: { type: 'array', items: { type: 'string' }, description: 'Common wrong ideas to watch for' },
+                    grading: { type: 'string', enum: ['strict', 'standard', 'lenient'] },
                     sources: SOURCES,
                     own_words: OWN_WORDS,
                   },

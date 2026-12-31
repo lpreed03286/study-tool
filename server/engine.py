@@ -22,6 +22,7 @@ from typing import Callable
 import prompts
 import sources
 import stats
+import written
 from courses import INTENTIONS, CourseError, Courses
 from library import Library, LibraryError, class_label
 from stats import History
@@ -182,6 +183,11 @@ class Engine:
         difficulty = request.get("difficulty") or "textbook"
         if difficulty not in DIFFICULTIES:
             raise UserError(f"Difficulty must be one of: {', '.join(DIFFICULTIES)}.")
+        form = next((r["form"] for r in self._load_requests() if r["id"] == request.get("request_id")), {})
+        try:
+            grading = written.check_level(request.get("grading") or form.get("grading"))
+        except ValueError as problem:
+            raise UserError(str(problem))
         references = self._references(request)
         book_methods, problems, refused = self._cite_set(request.get("book_methods") or {}, problems, references)
         if refused:
@@ -202,6 +208,8 @@ class Engine:
             "textbook": book, "book_methods": book_methods, "problems": built,
             "weak_spots_used": request.get("weak_spots_used") or [], "difficulty": difficulty,
         }
+        if grading:
+            worksheet["grading"] = grading
         if references:
             worksheet["references"] = references
         worksheet["topic"], worksheet["area"] = self._topic(request, link, book.get("name", ""))
@@ -870,6 +878,10 @@ class Engine:
             raise UserError("The number of problems has to be a whole number.")
         if not 1 <= count <= MAX_REQUESTED_PROBLEMS:
             raise UserError(f"The number of problems has to be from 1 to {MAX_REQUESTED_PROBLEMS}.")
+        try:
+            grading = written.check_level(form.get("grading"))
+        except ValueError as problem:
+            raise UserError(str(problem))
         pages = [str(Path(line.strip()).expanduser()) for line in clean["pages"].splitlines() if line.strip()]
         for page in pages:
             if not Path(page).is_file():
@@ -878,6 +890,7 @@ class Engine:
                 raise UserError(f"{Path(page).name} can't be quoted from here. Use a PDF or photo, or add it to your library first.")
         return {**clean, "kind": kind, "difficulty": difficulty, "count": count, "pages": pages, "files": files,
                 "examples": bool(form.get("examples")), "figures": bool(form.get("figures")),
+                **({"grading": grading} if grading else {}),
                 **({"types": types} if types else {}), **({"topic_decide": True} if decide else {}),
                 **({"topics_decide": True} if sections_decided else {})}
 
@@ -1660,14 +1673,18 @@ class Engine:
             progress = self.load_progress(set_id)
             state = self._problem_state(progress, problem)
             record = self._step_state(state, step)
+            before = record["own"] or {}
+            # One question is enough. The next answer gets a grade either way.
+            asked = before.get("reason", "") if before.get("state") == "unclear" else ""
+            level = self._strictness(worksheet, progress, step)
             record["own"] = {"work": work, "result": result, "state": "pending", "reason": "",
                              "cas": cas["status"]}
             self.save_progress(set_id, progress)
-            request = prompts.judge(self._prompt_set(worksheet), problem, step, work, result, _cas_note(cas))
+            request = prompts.judge(self._prompt_set(worksheet), problem, step, work, result, _cas_note(cas), level, bool(asked), asked)
             ask_id = self._start_ask(request, {
                 "kind": "own_method", "set": set_id, "problem": problem_id, "step": step_id,
                 "cas": cas["status"], "rename": cas.get("rename") or {},
-                "confidence": _judged_by(step),
+                "confidence": _judged_by(step), "level": level, "final": bool(asked), "work": work,
             })
         return {"ask": ask_id, "view": self.view(set_id, problem_id)}
 
@@ -1712,12 +1729,36 @@ class Engine:
             state["walkthrough_error"] = f"Claude couldn't be reached ({error})."
         self.save_progress(meta["set"], progress)
 
+    @staticmethod
+    def _strictness(worksheet: dict, progress: dict, step: dict) -> str:
+        """The student's choice on the page, then what the set was made with, then the question's own."""
+        return written.level_for(step, progress["grading"] if "grading" in progress else worksheet.get("grading", ""))
+
+    def set_grading(self, set_id: str, problem_id: str, level: str) -> dict:
+        """How strictly written answers are graded from now on. What's graded already stays."""
+        try:
+            level = written.check_level(level)
+        except ValueError as problem:
+            raise UserError(str(problem))
+        with self.lock:
+            progress = self.load_progress(set_id)
+            self._refuse_during_exam(progress)
+            progress["grading"] = level
+            self.save_progress(set_id, progress)
+        return self.view(set_id, problem_id)
+
     def _finish_own_method(self, meta: dict, text: str | None, error: str) -> None:
         worksheet = self.load_set(meta["set"])
         progress = self.load_progress(meta["set"])
         exam_slot = meta.get("exam")
         problem, step = self._find(worksheet, meta["problem"], meta["step"])
-        verdict = parse_own_verdict(text) if text else {"valid": None, "reason": f"Claude couldn't be reached ({error})."}
+        graded_by_points = step["check"]["kind"] == "discussion"
+        if not text:
+            verdict = {"valid": None, "reason": f"Claude couldn't be reached ({error})."}
+        elif graded_by_points:
+            verdict = written.read(text, step, meta["level"], meta["work"], meta["final"])
+        else:
+            verdict = parse_own_verdict(text)
         valid = verdict["valid"] is True and meta["cas"] != "incorrect"
         reason = verdict["reason"]
         if verdict["valid"] is True and meta["cas"] == "incorrect":
@@ -1725,7 +1766,8 @@ class Engine:
         if exam_slot:
             exam = progress["exam"]
             result = exam["results"]["problems"][meta["problem"]][meta["step"]]
-            result.update({"status": "correct" if valid else "incorrect", "message": reason, "pending": False})
+            result.update({"status": "correct" if valid else "incorrect", "message": reason, "pending": False,
+                           **({"credit": verdict["credit"], "points": verdict["points"]} if verdict.get("points") else {})})
             if not valid:
                 self._log_event(self._log_type(worksheet, step), "first_miss", {"set": meta["set"], "problem": meta["problem"],
                                                              "step": meta["step"], "answer": "own method", "at": time.time()})
@@ -1735,7 +1777,8 @@ class Engine:
         else:
             state = self._problem_state(progress, problem)
             record = self._step_state(state, step)
-            record["own"].update({"state": "valid" if valid else "invalid", "reason": reason})
+            record["own"].update({"state": "unclear" if verdict.get("question") else "valid" if valid else "invalid", "reason": reason,
+                                  **({"credit": verdict["credit"], "points": verdict["points"], "level": meta["level"]} if verdict.get("points") else {})})
             if valid:
                 if record["attempts"] == 0:
                     self._log_event(self._log_type(worksheet, step), "first_attempt")
@@ -1839,9 +1882,10 @@ class Engine:
             self._tally_exam(worksheet, exam)
             self.save_progress(set_id, progress)
             for problem, step, own, graded in asks:
-                request = prompts.judge(self._prompt_set(worksheet), problem, step, own["work"], own.get("result", ""), _cas_note(graded))
+                level = self._strictness(worksheet, progress, step)
+                request = prompts.judge(self._prompt_set(worksheet), problem, step, own["work"], own.get("result", ""), _cas_note(graded), level, True)
                 self._start_ask(request, {"kind": "own_method", "exam": True, "set": set_id, "problem": problem["id"],
-                                          "step": step["id"], "cas": graded["status"]})
+                                          "step": step["id"], "cas": graded["status"], "level": level, "final": True, "work": own["work"]})
         self._course_progress(set_id)
         return self.view(set_id)
 
@@ -1851,14 +1895,14 @@ class Engine:
         by_problem = {}
         for problem in worksheet["problems"]:
             own = list(results.get(problem["id"], {}).values())
-            by_problem[problem["id"]] = {"correct": sum(r["status"] == "correct" for r in own), "total": len(own)}
+            by_problem[problem["id"]] = {"correct": round(sum(map(_credit, own)), 2), "total": len(own)}
         by_type: dict = {}
         for row in rows:
             slot = by_type.setdefault(row["type"], {"correct": 0, "total": 0})
             slot["total"] += 1
-            slot["correct"] += row["status"] == "correct"
+            slot["correct"] = round(slot["correct"] + _credit(row), 2)
         exam["results"]["score"] = {
-            "correct": sum(r["status"] == "correct" for r in rows), "total": len(rows),
+            "correct": round(sum(map(_credit, rows)), 2), "total": len(rows),
             "pending": sum(bool(r["pending"]) for r in rows),
             "by_problem": by_problem, "by_type": by_type,
             "seconds": exam["submitted_at"] - exam["started_at"],
@@ -1903,6 +1947,8 @@ class Engine:
         result = {
             "set": {"id": worksheet["id"], "title": worksheet["title"], "textbook": book,
                     "difficulty": worksheet.get("difficulty") or "textbook",
+                    "written": any(s["check"]["kind"] == "discussion" for p in problems for s in p["plan"]["steps"]),
+                    "grading": progress["grading"] if "grading" in progress else worksheet.get("grading", ""),
                     "weak_spots_used": worksheet.get("weak_spots_used") or []},
             "sets": self.list_sets(),
             "tabs": tabs,
@@ -1913,7 +1959,7 @@ class Engine:
         if worksheet.get("course"):
             result["set"]["course"] = self._course_label(worksheet["course"])
         if active is not None:
-            result["problem"] = self._exam_problem_view(worksheet, active, exam) if in_exam else \
+            result["problem"] = self._exam_problem_view(worksheet, active, exam, progress) if in_exam else \
                 self._problem_view(worksheet, active, progress)
         return result
 
@@ -1956,7 +2002,8 @@ class Engine:
                 break
             if status == "not_needed":
                 continue
-            out.append(self._step_view(worksheet, problem, step, status, self._step_state(state, step)))
+            out.append({**self._step_view(worksheet, problem, step, status, self._step_state(state, step)),
+                        **self._graded_how(worksheet, progress, step)})
             if status == "unresolved":
                 shown_open = True
         complete = all(s != "unresolved" for s in statuses)
@@ -1977,6 +2024,12 @@ class Engine:
                                 for s, st in zip(steps, statuses)]
         return view
 
+    def _graded_how(self, worksheet: dict, progress: dict, step: dict) -> dict:
+        """Said before they answer, since how much detail to write depends on it."""
+        if step["check"]["kind"] != "discussion":
+            return {}
+        return {"grading": self._strictness(worksheet, progress, step), "point_count": len(step.get("points") or [])}
+
     def _step_view(self, worksheet: dict, problem: dict, step: dict, status: str, record: dict) -> dict:
         view = {"id": step["id"], "label": step["label"], "prompt": step["prompt"], "type": step["type"],
                 "status": status, **_step_shape(step)}
@@ -1994,7 +2047,7 @@ class Engine:
         view["explanations"] = [e for e in record["explanations"] if e["answer"] == record["last_wrong"]]
         view["can_explain"] = record["status"] == "incorrect" and bool(record["last_wrong"])
         view["explaining"] = self._explaining(worksheet["id"], problem["id"], step["id"], record["last_wrong"])
-        view["own"] = record["own"]
+        view["own"] = written.for_page(record["own"], solved=False)
         return view
 
     def _hints(self, worksheet: dict, problem: dict, step: dict, level: int) -> list[dict]:
@@ -2012,13 +2065,14 @@ class Engine:
             out.append({"level": current, "name": HINT_NAMES[current], "text": text})
         return out
 
-    def _exam_problem_view(self, worksheet: dict, problem: dict, exam: dict) -> dict:
+    def _exam_problem_view(self, worksheet: dict, problem: dict, exam: dict, progress: dict) -> dict:
         answers = exam["answers"].get(problem["id"], {})
         steps = []
         for step in problem["plan"]["steps"]:
             entry = answers.get(step["id"], {})
             steps.append({"id": step["id"], "label": step["label"], "prompt": step["prompt"], "status": "exam",
-                          "draft": entry.get("latex", ""), "own": entry.get("own"), **_step_shape(step)})
+                          "draft": entry.get("latex", ""), "own": entry.get("own"), **_step_shape(step),
+                          **self._graded_how(worksheet, progress, step)})
         return {"id": problem["id"], "statement": problem["statement"], "ic": problem["ic"],
                 "context": problem.get("context", ""),
                 "topic": problem["topic"], "section": problem["section"], "method": problem["method"],
@@ -2045,6 +2099,11 @@ class Engine:
 def _citation(step: dict) -> dict:
     """Sent only once a step is resolved, since a source could give the answer away."""
     return {"sources": step.get("sources") or [], "own_words": bool(step.get("own_words"))}
+
+
+def _credit(row: dict) -> float:
+    """An exam answer's share of its point. Only written answers can earn part of one."""
+    return row["credit"] if "credit" in row else int(row["status"] == "correct")
 
 
 def _judged_by(step: dict) -> str:
