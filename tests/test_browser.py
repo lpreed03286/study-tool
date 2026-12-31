@@ -1969,6 +1969,7 @@ def test_course_check_items_take_choices_and_a_number_with_its_unit(server, home
     choices = home.locator("[data-open-step] fieldset.choices")
     choices.wait_for()
     assert "Choose one" in choices.inner_text()
+    assert "Only your first try" in home.locator("[data-first-try]").inner_text()
     choices.locator("label").nth(1).click()
     home.locator("[data-open-step] [data-action='submit']").click()
     multi = home.locator("[data-open-step='q2'] fieldset.choices")

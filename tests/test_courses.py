@@ -537,7 +537,6 @@ def test_a_finished_check_masters_the_section_and_unlocks_the_next(tutor, site):
     view = engine.view(set_id)
     shapes = [s["input"] for s in engine.view(set_id)["problem"]["steps"]]
     assert shapes == ["multiple_choice"] and view["problem"]["steps"][0]["options"] == ["Circle", "Ellipse"]
-    engine.submit(set_id, "p1", "q1", "choices:0")  # a first-try miss still counts once it's right
     engine.submit(set_id, "p1", "q1", "choices:1")
     numeric_step = engine.view(set_id)["problem"]["steps"][1]
     assert numeric_step["input"] == "numeric" and numeric_step["unit"] == "m/s^2"
@@ -551,6 +550,43 @@ def test_a_finished_check_masters_the_section_and_unlocks_the_next(tutor, site):
     result = engine.courses.section(course, "c1-s1")["mastery"]
     assert result["passed"] and result["total"] == 3 and result["judged_by_claude"] == 1
     assert engine.courses.section(course, "c1-s2")["status"] == "available"
+
+
+def test_a_check_cant_be_passed_by_trying_until_right(tutor, site):
+    engine, claude = tutor
+    course_id, set_id = ready_course(engine, site)
+    engine.submit(set_id, "p1", "q1", "choices:0")
+    engine.submit(set_id, "p1", "q1", "choices:1")
+    engine.submit(set_id, "p1", "q2", "nine")  # not readable as a number, so not a try
+    engine.submit(set_id, "p1", "q2", "9.8")
+    for valid in (False, True):  # a written answer judged wrong is a miss as well
+        engine.own_method(set_id, "p1", "q3", "It keeps falling.", "")
+        claude.answer(json.dumps({"valid": valid, "reason": "r"}))
+    section = engine.courses.section(engine.courses.get(course_id), "c1-s1")
+    assert section["mastery"]["correct"] == 1 and not section["mastery"]["passed"]
+    assert sorted(section["mastery"]["missed_objectives"]) == ["orbit-shape", "why-orbits-work"]
+    engine.exam_start(set_id, None)  # the same questions again, now that the answers are known
+    engine.draft(set_id, "p1", "q1", "choices:1")
+    engine.draft(set_id, "p1", "q2", "9.8")
+    engine.exam_own(set_id, "p1", "q3", "It keeps falling around the planet.", "")
+    engine.exam_submit(set_id)
+    claude.answer(json.dumps({"valid": True, "reason": "r"}))
+    section = engine.courses.section(engine.courses.get(course_id), "c1-s1")
+    assert section["status"] == "in_progress" and len(section["attempts"]) == 1
+
+
+def test_a_miss_or_hint_before_exam_mode_still_counts(tutor, site):
+    engine, claude = tutor
+    course_id, set_id = ready_course(engine, site)
+    engine.submit(set_id, "p1", "q1", "choices:0")
+    engine.exam_start(set_id, None)
+    engine.draft(set_id, "p1", "q1", "choices:1")
+    engine.draft(set_id, "p1", "q2", "9.8")
+    engine.exam_own(set_id, "p1", "q3", "It keeps falling around the planet.", "")
+    engine.exam_submit(set_id)
+    claude.answer(json.dumps({"valid": True, "reason": "r"}))
+    result = engine.courses.section(engine.courses.get(course_id), "c1-s1")["mastery"]
+    assert result["correct"] == 2 and result["missed_objectives"] == ["orbit-shape"]
 
 
 def test_an_unfinished_or_answer_shown_check_doesnt_master(tutor, site):
@@ -624,6 +660,27 @@ def test_ode_prompts_are_unchanged_and_course_prompts_describe_the_course():
     assert "learning it for: a project; A band" in aimed["system"] and "Write a song" in aimed["system"]
     assert "differential" not in judged["system"] and "never use decimals" not in judged["prompt"]
     assert '{"valid": true or false' in judged["prompt"]
+
+
+def test_a_quiz_is_judged_by_its_own_subject(tutor):
+    engine, claude = tutor
+    made = engine.create_set({"title": "Reconstruction quiz", "textbook": {}, "topic": "HIST 201", "area": "History",
+                              "problems": [{**CHECK, "section": "1", "topic": "Reconstruction", "items": [
+                                  item("multiple_choice", options=["1865", "1877"], correct=1),
+                                  item("short_answer", answer="It ended with the Compromise of 1877.")]}]})
+    assert made["created"], made
+    set_id = made["set"]
+    engine.submit(set_id, "p1", "q1", "choices:0")
+    engine.explain(set_id, "p1", "q1")
+    engine.walkthrough(set_id, "p1")
+    engine.submit(set_id, "p1", "q1", "choices:1")
+    engine.own_method(set_id, "p1", "q2", "A deal over the 1876 election.", "")
+    assert len(claude.asks) == 3
+    for ask in claude.asks:
+        text = ask["system"] + ask["prompt"]
+        assert "HIST 201" in ask["system"] and "Reconstruction" in ask["system"]
+        for wrong in ("differential", "mathematic", "algebra system found", "never use decimals", "textbook does this method"):
+            assert wrong not in text, wrong
 
 
 def test_course_requests_name_the_course_section_and_request():

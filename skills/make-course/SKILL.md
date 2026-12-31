@@ -53,7 +53,7 @@ Agree on four things with the student in the terminal, then save them.
 
 - **Presentation:** offer 2 or 3 concrete options and recommend one that fits their intake. For example: concise study guide with worked examples first, or analogy-heavy with plots and diagrams, or derivation-heavy for someone with a strong math background. Settle on `examples` (`worked_first`, `after_theory` or `none`) and whether to use `figures`.
 - **Assessment:** which item kinds suit which kind of section. A definitions section suits `multiple_choice` and `short_answer`, and a calculation section suits `numeric`, or `math` where a repertoire method genuinely fits. Set `default_kinds`, and plan to set `assessment_kinds` on any section that needs different ones.
-- **Mastery bar:** the share of items that must be right (`threshold`, 0.8 unless they want otherwise), and how many may use a hint (`max_hints_ratio`, 0.5 unless they want otherwise).
+- **Mastery bar:** the share of items that must be right on the first try (`threshold`, 0.8 unless they want otherwise), and how many may use a hint (`max_hints_ratio`, 0.5 unless they want otherwise).
 - **Pacing:** in their words, such as "one section every few days".
 
 Call `course_save_plan`. Then call `course_save_syllabus` with the agreed chapters. Use ids like `c1` for chapters and `c1-s1` for sections. Ids are permanent, so choose them once.

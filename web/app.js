@@ -334,6 +334,9 @@ function courseProblemCard(card, problem, course, inExam) {
   if (course.role === "placement" && !inExam) {
     card.append(el("p", { class: "muted", text: "Placement only counts in Exam mode, so turn on Exam mode to take it." }));
   }
+  if (course.role === "check" && !inExam) {
+    card.append(el("p", { class: "muted", "data-first-try": "", text: "Only your first try at each question counts. You can keep trying after that, to learn it." }));
+  }
   if (!inExam && !problem.skipped && !problem.unverified) {
     const skip = el("button", { type: "button", class: "skip-problem", text: "Skip this problem", "data-action": "skip-problem" });
     skip.addEventListener("click", () => run({ action: "skip_problem" }, skip));

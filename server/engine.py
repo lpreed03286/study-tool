@@ -1015,6 +1015,7 @@ class Engine:
                 items.append(self._item(problem, step, correct=status == "correct", skipped=status in ("skipped", "not_needed"),
                                         hinted=1 <= record["hint_level"] <= 2,
                                         answer_shown=record["hint_level"] >= 3 or status == "prefilled",
+                                        retried=record["attempts"] > 1,
                                         judged_by_claude=bool(step["check"].get("concept") or (record["own"] or {}).get("state") == "valid")))
         return items
 
@@ -1023,10 +1024,15 @@ class Engine:
         items = []
         for problem in worksheet["problems"]:
             rows = results.get(problem["id"])
+            practiced = self._problem_state(progress, problem)
             for step in problem["plan"]["steps"]:
                 row = (rows or {}).get(step["id"])
+                # A question worked on before exam mode was turned on isn't a first try anymore.
+                before = self._step_state(practiced, step)
                 # A problem skipped before the exam still counts against the check.
-                items.append(self._item(problem, step, correct=bool(row) and row["status"] == "correct", skipped=row is None))
+                items.append(self._item(problem, step, correct=bool(row) and row["status"] == "correct", skipped=row is None,
+                                        retried=before["attempts"] > (1 if before["correct"] else 0),
+                                        hinted=1 <= before["hint_level"] <= 2, answer_shown=before["hint_level"] >= 3))
         return items
 
     def course_request(self, body: dict) -> dict:

@@ -69,11 +69,13 @@ def _ratio(value, name: str) -> float:
 
 
 def mastery(rule: dict, items: list[dict]) -> dict:
-    """Scores one finished check. An item counts if it's right without the answer being shown, so
-    a nudge or method hint is fine, but if more than max_hints_ratio of the items needed one, the
+    """Scores one finished check. An item counts if it's right on the first try without the answer
+    being shown. Later tries are for learning, or multiple choice could be passed by elimination.
+    A nudge or method hint is fine, but if more than max_hints_ratio of the items needed one, the
     section isn't mastered yet. Skipped items count as missed."""
     total = len(items)
-    counted = [i for i in items if i.get("correct") and not i.get("answer_shown") and not i.get("skipped")]
+    counted = [i for i in items if i.get("correct") and not i.get("retried") and not i.get("answer_shown")
+               and not i.get("skipped")]
     hinted = sum(bool(i.get("hinted")) for i in counted)
     score = len(counted) / total if total else 0.0
     hints_ratio = hinted / total if total else 0.0
@@ -435,11 +437,12 @@ class Courses:
     # --- Results -------------------------------------------------------------------
 
     def record_check(self, course_id: str, section_id: str, set_id: str, items: list[dict], when: float) -> dict:
-        """One finished check. The same finish is recorded once, and mastery once earned is kept."""
+        """One finished check. Each check counts once, since its questions have been seen after that,
+        so a retry needs a new check. Mastery once earned is kept."""
         with self.lock:
             course = self.get(course_id)
             section = self.section(course, section_id)
-            if any(a["set"] == set_id and a["at"] == when for a in section["attempts"]):
+            if any(a["set"] == set_id for a in section["attempts"]):
                 return course
             result = mastery(course["plan"]["mastery"], items)
             section["attempts"] = (section["attempts"] + [{"set": set_id, "at": when, **result}])[-ATTEMPTS_KEPT:]
