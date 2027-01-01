@@ -1,6 +1,7 @@
 """What Claude is asked when a step needs judgement instead of a CAS."""
 from __future__ import annotations
 
+import gdt
 import written
 
 FORMAT = ("Speak directly to the student as 'you'. Write plain sentences with math in $...$ using LaTeX. "
@@ -9,7 +10,9 @@ FORMAT = ("Speak directly to the student as 'you'. Write plain sentences with ma
 # Courses can be about anything, and a numeric item may well be a decimal.
 COURSE_FORMAT = ("Speak directly to the student as 'you'. Write plain sentences, with any math in $...$ using LaTeX. "
                  "No Markdown, no headings.")
-EXACT_KINDS = {"multiple_choice", "numeric"}
+EXACT_KINDS = {"multiple_choice", "numeric", "match", "order", "control_frame"}
+GDT_MARKS = ("[fcf: ...] is a feature control frame, its compartments separated by |, and [gdt: ...] is a GD&T symbol. The page draws them, "
+             "so you can write them the same way.\n")
 
 
 DOC_NAMES = {"study_guide": "study guide", "equation_sheet": "equation sheet"}
@@ -87,7 +90,7 @@ def _update_set(form: dict, request_id: str) -> str:
     lines += [f"- the notes on {method}. Old quotes: {' | '.join(quotes)}" for method, quotes in form["notes"].items()]
     lines.append("For each one, find what the new version says now with library_search and library_read. If the answer is still right, keep "
                  "the question as it is and cite the new passage. If it changed, correct it, and if the new version dropped it, write another "
-                 "question for the same objective. Write the fields the make-quiz skill describes, or the make-set skill for a concept_question.")
+                 "question for the same objective. A question with a drawing or picture needs it given again. Write the fields the make-quiz skill describes, or the make-set skill for a concept_question.")
     lines.append(f"Save them all in one replace_questions call with set \"{form['set']}\" and request_id \"{request_id}\". Then tell me in a few "
                  "lines which answers changed. Don't call open_worksheet, because my page is open.")
     return "\n".join(lines)
@@ -119,7 +122,8 @@ def _asked_with(form: dict) -> str:
 
 
 TYPE_NAMES = {"steps": "step-by-step problems", "concept": "concept questions", "multiple_choice": "multiple choice",
-              "true_false": "true or false", "short_answer": "written answers", "numeric": "numeric answers"}
+              "match": "matching", "order": "putting in order", "find_mistake": "finding the mistake", "calculation": "calculations in parts, with units",
+              "control_frame": "building feature control frames", "true_false": "true or false", "short_answer": "written answers", "numeric": "numeric answers"}
 
 
 def _type_list(types: list[str]) -> str:
@@ -406,10 +410,19 @@ def _context(problem: dict, step: dict) -> str:
             "Never renumber a basis or rename a symbol.\n")
 
 
+def _shown_with(step: dict, text: str) -> str:
+    """The drawing or picture beside a question, and how to read the marks the page draws."""
+    seen = [words for words in map(gdt.in_words, step.get("figures") or []) if words]
+    return "".join(f"Beside it the page shows {words}\n" for words in seen) + (GDT_MARKS if "[fcf:" in text + str(seen) or "[gdt:" in text + str(seen) else "")
+
+
 def _course_explain(problem: dict, step: dict, answer: str, readback: str, diagnosis: str) -> str:
     options = step["check"].get("options")
+    asked = step["prompt"] if step["label"] in step["prompt"] else f"{step['label']} {step['prompt']}"
     return (
-        f"The question: {step['prompt']}\n"
+        (_earlier_steps(problem, step) if step["type"] == "course_calculation" else "")
+        + f"The question: {asked}\n"
+        + _shown_with(step, asked + step["answer"] + str(options))
         + (f"The options were: {'; '.join(options)}\n" if options else "")
         + f"The student answered: <student_answer>{readback or answer}</student_answer>\n"
         + f"The correct answer: {step['answer']}\n"
@@ -515,6 +528,7 @@ def concept_answer(worksheet: dict, problem: dict, step: dict, work: str,
                                   else ("the worksheet", "mathematically correct", "mathematics"))
     prompt = (
         f"The student was asked: {step['label']}\n"
+        + _shown_with(step, step["label"] + step["answer"]) +
         f"Their answer:\n<student_answer>{work}</student_answer>\n\n"
         f"A reference answer written with {made_with}, by Claude and not checked by any computer algebra system: {step['answer']}\n"
         + _passages(step)
@@ -585,6 +599,8 @@ def _doc_block_text(block: dict) -> str:
         return f"Plot: {figure.get('title', '')}. {figure.get('caption', '')}".strip()
     if kind == "diagram":
         return f"Diagram: {block.get('alt', '')}. {block.get('caption', '')}".strip()
+    if kind in ("drawing", "picture"):
+        return f"Shown here: {gdt.in_words(block['figure'])}"
     if kind == "example":
         lines = [f"Example: {block.get('title') or ''}"]
         if block.get("statement"):

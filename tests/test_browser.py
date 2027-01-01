@@ -2567,3 +2567,155 @@ def test_index_all_asks_about_what_the_filters_show(server, library_page):
         time.sleep(0.1)
     assert all(file_id in server.prompts[-1]["text"] for file_id in made) and "Index all" in server.prompts[-1]["text"]
     assert tab.errors == []
+
+
+# --- GD&T symbols, drawings and the kinds of questions around them ------------------
+
+PLATE = {"size": [120, 70], "alt": "A plate with a hole.", "caption": "All over [gdt: all over]", "items": [
+    {"rect": [20, 15, 70, 35]}, {"circle": [38, 32, 5]}, {"center": [38, 32, 5]},
+    {"dim": "x", "from": [20, 15], "to": [38, 27], "at": 7, "text": "18", "basic": True},
+    {"dim": "y", "from": [20, 15], "to": [20, 50], "at": 8, "text": "35"},
+    {"leader": [41.5, 28.5], "to": [100, 24], "lines": ["[gdt: diameter]10 +0.2/-0", "[fcf: position | dia 0.25 (M) | A | B]"], "datum": "D"},
+    {"datum": "B", "at": [50, 50], "side": "down"}]}
+
+
+def gdt_item(kind, prompt, **fields):
+    return {"kind": kind, "prompt": prompt, "objective": "Frames", "nudge": "n", "method_hint": "m", "own_words": True, **fields}
+
+
+GDT_ITEMS = [
+    gdt_item("control_frame", "Locate the hole within $0.25$ at MMC.", answer="position | dia 0.25 (M) | A | B (M)", drawing=PLATE),
+    gdt_item("match", "Name each symbol.", pairs=[{"left": "[gdt: flatness]", "right": "Flatness"}, {"left": "[gdt: position]", "right": "Position"}], extra=["Total runout"]),
+    gdt_item("order", "Order the datums.", sequence=["Primary", "Secondary", "Tertiary"]),
+    gdt_item("find_mistake", "Which frame is wrong?", lines=["[fcf: flatness | 0.1]", "[fcf: flatness | 0.1 | A]"], wrong=1, why="Form never takes a datum."),
+    gdt_item("calculation", "A hole measures 10.3 mm and its MMC is 10.1 mm.", parts=[
+        {"prompt": "What is the bonus?", "name": "bonus", "formula": "10.3 - 10.1", "answer": 0.2, "unit": "mm", "tolerance": {"absolute": 0.001}},
+        {"prompt": "What is the total?", "formula": "0.25 + bonus", "answer": 0.45, "unit": "mm", "tolerance": {"absolute": 0.001}}]),
+]
+
+
+@pytest.fixture
+def gdt_quiz(server, browser):
+    made = server.tool("create_set", title=f"GDT {time.time_ns()}", textbook={"name": "Drafting"}, problems=[
+        {"statement": "\\text{Frames}", "method": "course_items", "section": "1", "topic": "Frames", "items": GDT_ITEMS}])
+    assert made["created"], made
+    context = browser.new_context(viewport={"width": 900, "height": 1000})
+    tab = context.new_page()
+    errors = []
+    tab.on("pageerror", lambda e: errors.append(str(e)))
+    tab.goto(f"{server.url}&set={made['set']}")
+    tab.set_id = made["set"]
+    yield tab
+    assert errors == []
+    context.close()
+
+
+def fill_frame(tab, symbol, value, condition="", zone=False, datums=()):
+    box = tab.locator("[data-frame-builder]")
+    box.locator("[data-frame='symbol']").select_option(symbol)
+    box.locator("[data-frame='zone']").set_checked(zone)
+    box.locator("[data-frame='value']").fill(value)
+    box.locator("[data-frame='condition']").select_option(condition)
+    for index, (letter, mark) in enumerate(datums):
+        box.locator(f"[data-frame='datum{index}']").fill(letter)
+        box.locator(f"[data-frame='mark{index}']").select_option(mark)
+
+
+def test_gdt_questions_from_frame_to_calculation(gdt_quiz):
+    tab = gdt_quiz
+    tab.locator("[data-frame-builder]").wait_for()
+    assert tab.locator(".gdt-drawing svg").get_attribute("aria-label") == "A plate with a hole."
+    assert tab.locator(".fig-caption svg.gdt").count() == 1
+    tab.locator("[data-action='submit']").click()
+    tab.wait_for_function("document.getElementById('toast').textContent.includes('characteristic')")
+    fill_frame(tab, "position", "0.25", zone=True, datums=[("a", ""), ("B", "(M)")])
+    assert tab.locator(".frame-preview svg").get_attribute("data-gdt") == "position , dia 0.25 , A , B (M)"
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    tab.screenshot(path=SHOTS / "gdt-frame.png", full_page=True)
+    tab.locator("[data-action='submit']").click()
+    tab.locator(".feedback.incorrect", has_text="modifiers on the tolerance").wait_for()
+    assert tab.locator("[data-frame='value']").input_value() == "0.25", "what was built is still there"
+    assert tab.locator("[data-frame='datum1']").input_value() == "B" and tab.locator("[data-frame='mark1']").input_value() == "(M)"
+    tab.locator("[data-frame='condition']").select_option("(M)")
+    tab.locator("[data-action='submit']").click()
+
+    tab.locator("[data-matching]").wait_for()
+    assert tab.locator(".step.correct .course-answer svg.gdt").count() == 1
+    assert tab.locator(".match-row svg.gdt").count() == 2
+    options = tab.locator(".match-options li").all_inner_texts()
+    for index, name in enumerate(("Flatness", "Position")):
+        tab.locator(f"[data-match='{index}']").select_option(str(options.index(name)))
+    tab.screenshot(path=SHOTS / "gdt-match.png", full_page=True)
+    tab.locator("[data-action='submit']").click()
+
+    tab.locator("[data-ordering]").wait_for()
+    for place, name in enumerate(("Primary", "Secondary", "Tertiary")):
+        while (at := tab.locator("[data-ordering] li").all_inner_texts()) and name not in at[place]:
+            now = next(i for i, text in enumerate(at) if name in text)
+            tab.locator("[data-ordering] li").nth(now).locator("[data-move='Up']").click()
+    tab.locator("[data-action='submit']").click()
+
+    tab.locator("fieldset.choices svg.gdt").first.wait_for()
+    tab.locator("fieldset.choices label").nth(1).click()
+    tab.locator("[data-action='submit']").click()
+    for answer in ("0.2 mm", "0.45"):
+        tab.locator("article[data-open-step] h3", has_text="Part").wait_for()
+        before = open_id(tab)
+        tab.locator("input[data-numeric]").fill(answer)
+        tab.locator("[data-action='submit']").click()
+        expect_advanced(tab, before)
+
+
+def test_an_exam_keeps_a_built_frame_and_an_order(gdt_quiz, server):
+    tab = gdt_quiz
+    tab.locator("[data-frame-builder]").wait_for()
+    server.post("/api/action", {"action": "exam_start", "set": tab.set_id, "minutes": None})
+    tab.reload()
+    tab.locator("[data-frame-builder]").wait_for()
+    fill_frame(tab, "flatness", "0.1")
+    tab.locator("[data-ordering] [data-move='Down']").first.click()
+    tab.wait_for_timeout(900)
+    tab.reload()
+    tab.locator("[data-frame-builder]").wait_for()
+    assert tab.locator("[data-frame='symbol']").input_value() == "flatness" and tab.locator("[data-frame='value']").input_value() == "0.1"
+    server.post("/api/action", {"action": "exam_submit", "set": tab.set_id})
+    tab.reload()
+    row = tab.locator("[data-exam-results] .result-row").first
+    row.wait_for()
+    assert row.locator("svg.gdt[data-gdt^='flatness']").count() == 1 and row.locator("svg.gdt[data-gdt^='position']").count() == 1
+
+
+def test_a_lesson_shows_a_drawing_and_a_figure_from_the_library(server, library_page, tmp_path):
+    import struct
+    import zlib
+    tab, stamp = library_page, time.time_ns()
+
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+    folder = tmp_path / f"Std-{stamp}"
+    folder.mkdir()
+    (folder / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0))
+                                   + chunk(b"IDAT", zlib.compress(b"\0" + b"\x80" * 8 + (b"\0" + b"\x80" * 8) * 7)) + chunk(b"IEND", b""))
+    (folder / f"std-{stamp}.md").write_text(f"![Figure 1 A plate](a.png)\nA plate is shown here with its frame, number {stamp}.\n")
+    tab.locator("#library-add").click()
+    tab.locator("#library-folder").set_input_files(str(folder))
+    tab.check("#library-decide")
+    tab.locator("#library-submit").click()
+    tab.locator("#library-progress details, #library-progress li", has_text="with 1 figure").first.wait_for()
+    tab.locator("#library-cancel").click()
+    shown = tab.locator(".library-row", has_text=f"std-{stamp}.md")
+    shown.wait_for()
+    made = server.tool("create_doc", kind="study_guide", title=f"Frames {stamp}", blocks=[
+        {"type": "text", "text": "A frame: [fcf: position | dia 0.8 (M) | A | B // dia 0.25 (M) | A].", "own_words": True},
+        {"type": "drawing", "drawing": PLATE, "own_words": True},
+        {"type": "picture", "picture": {"library": shown.get_attribute("data-library-file"), "figure": "0001.png"}, "own_words": True}])
+    assert made["created"], made
+    tab.goto(f"{server.url}&doc={made['doc']}")
+    picture = tab.locator("figure.picture img").first
+    picture.wait_for()
+    tab.wait_for_function("document.querySelector('figure.picture img').naturalWidth === 8")
+    assert picture.get_attribute("alt") == "Figure 1 A plate" and "page 1" in tab.locator("figure.picture").first.inner_text()
+    assert tab.locator(".gdt-drawing svg").count() >= 1 and tab.locator("p svg.gdt").count() >= 1
+    tab.screenshot(path=SHOTS / "gdt-lesson.png", full_page=True)
+    assert tab.errors == []

@@ -73,7 +73,8 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/documents.py     study guides and equation sheets: plots, examples, drawings
     server/courses.py       courses: syllabus rules, unlocking, mastery and the overview
     server/source_map.py    which pages teach each course section, and what each is good for
-    server/course_items.py  course check items: multiple choice, numeric and short answer
+    server/course_items.py  quiz and course check items, each kind with its own answer key
+    server/gdt.py           GD&T symbols, feature control frames and part drawings, checked
     server/topics.py        topics and the areas they belong to, for grouping the home page
     server/system.py        which system this is, and the install command for anything missing
     server/palette.py       the dark theme from a desktop base16 palette, if there is one
@@ -133,6 +134,11 @@ so a desktop theme switch shows after a refresh. Set `WORKSHEET_PALETTE` to use 
 printing keep their own colors.
 
 ## Exporting and importing
+
+Quizzes and checks can also ask for matching, putting in order, finding the mistake, calculations in
+parts (the server works each formula out again before it accepts the key) and building a GD&T feature
+control frame. Lessons and questions can show part drawings, and figures that came with a library
+document. Symbols follow ASME Y14.5-2018, so concentricity and symmetry, which it removed, aren't there.
 
 Adding a newer version of a file replaces the old one: a later edition of a standard, known by its
 number, the same file name with new contents under the same topic, or a later v2 or rev B. A file's
@@ -198,7 +204,7 @@ missed and the longest unseen first. They're copied from finished checks, so the
 Claude usage, and they never count toward the new section.
 
 A section opens only once its prerequisites are mastered or tested out. The server decides
-that from your results, never from what Claude says. Multiple choice and numeric items are
+that from your results, never from what Claude says. Everything but a written answer is
 graded exactly, with decimals allowed and the unit always stated. Short answers are judged
 by Claude and labeled that way. Course misses are kept out of the worksheet error log, so
 they don't change how ODE problems are weighted. Deleting a course keeps its lessons and

@@ -29,6 +29,8 @@ Use the topic, book, edition, sections or topics they gave. If they attached or 
 | `note` | `text`, plus optional `title`, for pitfalls and reminders |
 | `plot` | see step 3 |
 | `diagram` | `svg` and `alt`, plus optional `caption`; see step 4 |
+| `drawing` | `drawing`: a part drawing with dimensions, feature control frames and datums. See `../make-quiz/drawings.md` |
+| `picture` | `picture`: a figure from a library document, `{"library": "file id", "figure": "0012.png"}`. See `../make-quiz/drawings.md` |
 | `example` | see step 5 |
 
 **Study guide (`kind: "study_guide"`):** teach each topic in the book's order: what it is, when to use it, the method's steps, a worked example of those steps, and common mistakes. Keep it short enough to study from.
@@ -53,7 +55,7 @@ The server computes every plot from its formula, so never type in plot data. Add
 
 ## 4. Diagrams
 
-For something a formula can't plot, such as a free-body diagram, circuit, mixing tank or flow chart, draw a simple SVG. You can't include pictures from the book or the web.
+For something a formula can't plot, such as a free-body diagram, circuit, mixing tank or flow chart, draw a simple SVG. For a mechanical part, use `drawing` instead. A document in the library that came with its own figures can show them with `picture`, and no other picture from a book or the web can be included. GD&T symbols and feature control frames go in any text as `[gdt: ...]` and `[fcf: ...]`. Read `../make-quiz/drawings.md` before you use any of these.
 
 `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">` is required. The allowed elements are `g`, `path`, `line`, `rect`, `circle`, `ellipse`, `polygon`, `polyline`, `text`, `tspan`, `defs`, `marker`, `title` and `desc`. There's no `style`, script, link or image. It's shown on a white panel in both themes, so use dark ink. Set `font-size` of at least 14 on text, and keep labels from overlapping. Math can't be typeset in a diagram, so write `y'` or `x_1` as plain text.
 

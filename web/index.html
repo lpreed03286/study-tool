@@ -223,6 +223,11 @@
         <label class="check"><input type="checkbox" name="new-type" value="true_false"> True or false</label>
         <label class="check"><input type="checkbox" name="new-type" value="short_answer"> Written answers</label>
         <label class="check"><input type="checkbox" name="new-type" value="numeric"> Numeric answers</label>
+        <label class="check"><input type="checkbox" name="new-type" value="calculation"> Calculations in parts, with units</label>
+        <label class="check"><input type="checkbox" name="new-type" value="match"> Matching</label>
+        <label class="check"><input type="checkbox" name="new-type" value="order"> Put in order</label>
+        <label class="check"><input type="checkbox" name="new-type" value="find_mistake"> Find the mistake</label>
+        <label class="check"><input type="checkbox" name="new-type" value="control_frame"> Feature control frames (GD&amp;T)</label>
       </fieldset>
 
       <div class="pick not-course" data-pick="topics">
@@ -396,6 +401,7 @@
   </aside>
 
   <div id="toast" role="status" hidden></div>
+  <script src="gdt.js"></script>
   <script src="help.js"></script>
   <script src="statistics.js"></script>
   <script src="app.js"></script>

@@ -401,6 +401,12 @@ def _verify_course(plan: dict) -> dict:
             right = "choices:" + ",".join(map(str, check["correct"]))
             others = [n for n in range(len(check["options"])) if n not in check["correct"]]
             wrong = f"choices:{others[0]}" if others else None
+        elif check["kind"] in ("match", "order"):
+            right = f"{check['kind']}:" + ",".join(map(str, check["correct"]))
+            wrong = f"{check['kind']}:" + ",".join(map(str, reversed(check["correct"])))
+        elif check["kind"] == "control_frame":
+            right = check["frame"]
+            wrong = right + " | Z" if right.count("|") < 4 else right.rsplit("|", 1)[0]
         else:
             allowed = check["absolute"] if check.get("absolute") is not None else check["relative"] * abs(check["value"])
             right = repr(check["value"])
@@ -410,7 +416,7 @@ def _verify_course(plan: dict) -> dict:
             raise VerificationFailed(f"step {step['id']}: its own key fails its check: {result.message}")
         if wrong is not None and grade(check, wrong).status == CORRECT:
             raise VerificationFailed(f"step {step['id']}: its check accepted a wrong answer")
-    report = {"exact": "Multiple choice and numeric keys pass their own exact checks"}
+    report = {"exact": "Keys that aren't written answers pass their own exact checks"}
     if judged:
         report["judged"] = f"{judged} short answer reference(s) were written by Claude and not checked by SymPy"
     return report

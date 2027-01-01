@@ -63,6 +63,8 @@ const COURSE_LINK = {
   course_role: { type: 'string', enum: ['lesson', 'check', 'practice', 'placement'], description: 'lesson for create_doc; check, practice or placement for create_set' },
   regenerate: { type: 'boolean', description: 'Replace a section lesson that already exists. Only when the student asked' },
 }
+const QUESTION_KINDS = ['multiple_choice', 'numeric', 'short_answer', 'match', 'order', 'find_mistake', 'calculation', 'control_frame', 'math']
+
 const COURSE_ID = { type: 'string', description: 'The course id' }
 // What the home page files it under. A request from the New form brings its own, so these are for terminal requests.
 const TOPIC = {
@@ -269,7 +271,7 @@ const TOOLS: ToolDefinition[] = [
           items: {
             type: 'object',
             properties: {
-              type: { type: 'string', enum: ['heading', 'text', 'list', 'equation', 'definition', 'nomenclature', 'table', 'note', 'plot', 'diagram', 'example'] },
+              type: { type: 'string', enum: ['heading', 'text', 'list', 'equation', 'definition', 'nomenclature', 'table', 'note', 'plot', 'diagram', 'drawing', 'picture', 'example'] },
               tab: { type: 'string', description: 'Also show this block in the quick reference tab with this name. See the make-doc skill.' },
               sources: SOURCES,
               own_words: OWN_WORDS,
@@ -347,7 +349,7 @@ const TOOLS: ToolDefinition[] = [
             assessment: {
               type: 'object',
               properties: {
-                default_kinds: { type: 'array', items: { type: 'string', enum: ['multiple_choice', 'numeric', 'short_answer', 'math'] } },
+                default_kinds: { type: 'array', items: { type: 'string', enum: QUESTION_KINDS } },
                 per_section_override: { type: 'boolean' },
               },
             },
@@ -393,7 +395,7 @@ const TOOLS: ToolDefinition[] = [
                     title: { type: 'string' },
                     objectives: { type: 'array', items: { type: 'string' } },
                     prereqs: { type: 'array', items: { type: 'string' } },
-                    assessment_kinds: { type: 'array', items: { type: 'string', enum: ['multiple_choice', 'numeric', 'short_answer', 'math'] } },
+                    assessment_kinds: { type: 'array', items: { type: 'string', enum: QUESTION_KINDS } },
                     subsections: {
                       type: 'array',
                       items: { type: 'object', properties: { title: { type: 'string' }, objectives: { type: 'array', items: { type: 'string' } } } },

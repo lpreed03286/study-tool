@@ -19,17 +19,19 @@ then says so. A timeout or parse failure is never reported as "wrong".
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import asdict, dataclass, field
 
 import sympy as sp
 
+import gdt
 from equiv import DIFFERENT, NUMERIC, PROVED, compare, evaluate, is_zero, numeric_rank, sample_points, time_limit
 from mathparse import ParseFailure, Parsed, tex, has_decimal, normalise_string, parse_answer, parse_list, parse_vector
 
 CORRECT, INCORRECT, RESTATE, UNPARSED = "correct", "incorrect", "restate", "unparsed"
 # Graded by plain comparison rather than SymPy, so decimals are expected, not refused.
-EXACT_OUTSIDE_CAS = {"numeric", "multiple_choice"}
+EXACT_OUTSIDE_CAS = {"numeric", "multiple_choice", "match", "order", "control_frame"}
 
 
 def dump(expr) -> str:
@@ -617,6 +619,56 @@ def check_multiple_choice(spec, latex, rename):
                  f"student chose {chosen}")
 
 
+def _picked(latex: str, word: str) -> list[int | None]:
+    """Indices the page sent, like match:2,0,1. One left empty is None."""
+    match = re.fullmatch(rf"\s*(?:\\text\{{)?\s*{word}:([\d,\s]*)\}}?\s*", latex)
+    return [int(n) if n.strip() else None for n in match.group(1).split(",")] if match else []
+
+
+def check_match(spec, latex, rename):
+    left, options, picked = spec["left"], spec["options"], _picked(latex, "match")
+    if len(picked) != len(left) or any(n is None or n >= len(options) for n in picked):
+        raise _restate("Choose something for every one.")
+    chosen = "; ".join(f"{name} \u2192 {options[n]}" for name, n in zip(left, picked))
+    if picked == spec["correct"]:
+        return Result(CORRECT, "Correct.", "exact", readback=chosen)
+    right = sum(a == b for a, b in zip(picked, spec["correct"]))
+    raise _wrong(f"{right} of {len(left)} are right.", f"student matched {chosen}")
+
+
+def check_order(spec, latex, rename):
+    options, picked = spec["options"], _picked(latex, "order")
+    if sorted(n if n is not None else -1 for n in picked) != list(range(len(options))):
+        raise _restate("Put every one of them in order.")
+    chosen = "; ".join(f"{place}. {options[n]}" for place, n in enumerate(picked, 1))
+    if picked == spec["correct"]:
+        return Result(CORRECT, "Correct.", "exact", readback=chosen)
+    first = next(place for place, (a, b) in enumerate(zip(picked, spec["correct"]), 1) if a != b)
+    raise _wrong(f"Not quite. Look again from place {first} on.", f"student ordered {chosen}")
+
+
+def check_control_frame(spec, latex, rename):
+    text = re.sub(r"^\s*(?:\[fcf:)?\s*|\s*\]?\s*$", "", latex)
+    try:
+        theirs = gdt.parse(text)
+    except gdt.GdtError as problem:
+        raise _restate(f"That isn't a whole feature control frame yet: {problem}.")
+    wrong = gdt.differences(theirs, gdt.parse(spec["frame"]))
+    if not wrong:
+        return Result(CORRECT, "Correct.", "exact", readback=f"[fcf: {text}]")
+    raise _wrong(f"Not quite. Check {', '.join(wrong[:-1]) + ' and ' + wrong[-1] if len(wrong) > 1 else wrong[0]}.",
+                 f"student built {text}, which differs in {', '.join(wrong)}")
+
+
+# What one of each unit is in the first of its kind, so 0.5 in answers a question asked in mm.
+UNITS = {name: (kind, size) for kind, sizes in {
+    "length": {"mm": 1.0, "cm": 10.0, "m": 1000.0, "µm": 0.001, "um": 0.001, "in": 25.4, "in.": 25.4, '"': 25.4, "ft": 304.8},
+    "angle": {"deg": 1.0, "°": 1.0, "degrees": 1.0, "^\\circ": 1.0, "rad": 180 / math.pi, "radians": 180 / math.pi},
+    "force": {"N": 1.0, "kN": 1000.0, "lbf": 4.4482216152605, "lb": 4.4482216152605},
+    "pressure": {"Pa": 1.0, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9, "psi": 6894.757293168, "ksi": 6894757.293168},
+}.items() for name, size in sizes.items()}
+
+
 NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?")
 
 
@@ -646,7 +698,10 @@ def _read_number(latex: str) -> tuple[float, str]:
 def check_numeric(spec, latex, rename):
     value, rest = _read_number(latex)
     unit = spec.get("unit") or ""
-    if rest and _plain_unit(rest) != _plain_unit(unit):
+    given, wanted = UNITS.get(_plain_unit(rest)), UNITS.get(_plain_unit(unit))
+    if given and wanted and given[0] == wanted[0]:
+        value = value * given[1] / wanted[1]
+    elif rest and _plain_unit(rest) != _plain_unit(unit):
         raise _restate(f"Enter just the number in {unit}; the unit is already given." if unit
                        else "Enter just a number, with no unit.")
     key = spec["value"]
@@ -670,6 +725,9 @@ CHECKS = {
     "choice": check_choice,
     "multiple_choice": check_multiple_choice,
     "numeric": check_numeric,
+    "match": check_match,
+    "order": check_order,
+    "control_frame": check_control_frame,
     "discussion": check_discussion,
     "expr": check_expr,
     "equation": check_equation,
@@ -688,6 +746,19 @@ CHECKS = {
 TRAILING_DOTS = re.compile(r"\s*\+\s*(\\[lc]?dots|\.\.\.)(?=\s*(\\right\s*[)\]]|[)\]}]|$))")
 
 
+def _what_they_gave(spec: dict, latex: str) -> str:
+    """An answer the page sends as indices, in the words the student saw."""
+    kind, options = spec["kind"], spec.get("options") or []
+    if kind == "control_frame":
+        return f"[fcf: {latex.strip()}]"
+    if kind == "numeric":
+        return latex
+    picked = [n for n in _picked(latex, "choices" if kind == "multiple_choice" else kind) if n is not None and n < len(options)]
+    if kind == "match":
+        return "; ".join(f"{name} \u2192 {options[n]}" for name, n in zip(spec["left"], picked)) if len(picked) == len(spec["left"]) else ""
+    return "; ".join(f"{place}. {options[n]}" if kind == "order" else options[n] for place, n in enumerate(picked, 1))
+
+
 def grade(spec: dict, latex: str, rename: dict | None = None, answer: str = "") -> Result:
     if not latex or not latex.strip():
         return Result(UNPARSED, "Enter an answer first.")
@@ -701,7 +772,8 @@ def grade(spec: dict, latex: str, rename: dict | None = None, answer: str = "") 
     try:
         return CHECKS[kind](spec, latex, rename)
     except _Stop as stop:
-        return Result(stop.status, stop.message, diagnosis=stop.diagnosis, readback=_try_readback(latex))
+        shown = _what_they_gave(spec, latex) if kind in EXACT_OUTSIDE_CAS else _try_readback(latex)
+        return Result(stop.status, stop.message, diagnosis=stop.diagnosis, readback=shown)
     except ParseFailure as failure:
         if answer and normalise_string(latex) == normalise_string(answer):
             return Result(CORRECT, "Correct. It couldn't be parsed as math, so it was matched as text against the key.",

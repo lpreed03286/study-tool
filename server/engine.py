@@ -41,7 +41,7 @@ STEP_ONE = re.compile(r"\s*step\s*1\b", re.I)  # a list of a method's steps star
 FORM_KINDS = {"worksheet", "quiz", *DOC_KINDS, "course"}
 QUIZ_STYLES = ("mixed", "multiple_choice", "short_answer")
 # The kinds of questions the New form offers. A worksheet adds its step-by-step problems and concept questions.
-ITEM_TYPES = ("multiple_choice", "true_false", "short_answer", "numeric")
+ITEM_TYPES = ("multiple_choice", "true_false", "short_answer", "numeric", "match", "order", "find_mistake", "calculation", "control_frame")
 WORKSHEET_TYPES = ("steps", "concept", *ITEM_TYPES)
 # What a final answer is made of: the solution, plus a system's classification.
 ANSWER_TYPES = {"general_solution", "system_general_solution", "apply_initial_condition",
@@ -193,6 +193,8 @@ class Engine:
             raise UserError(str(problem))
         references = self._references(request)
         book_methods, problems, refused = self._cite_set(request.get("book_methods") or {}, problems, references)
+        problems, lost = self._with_pictures(problems)
+        refused += lost
         if refused:
             return {"ok": False, "created": False, "failed": refused}
         built, failed = [], []
@@ -344,6 +346,36 @@ class Engine:
                         refused.append({"index": index, "statement": problem.get("statement"), "reason": str(reason)})
             cited_problems.append({**problem, **changed})
         return notes, cited_problems, refused
+
+    def _picture(self, wanted) -> dict:
+        """A library document's own picture, such as a standard's figure. It's copied, so it stays if the file goes."""
+        if not isinstance(wanted, dict):
+            raise UserError('a picture is {"library": "file id", "figure": "0012.png"}')
+        try:
+            entry = self.library.get(str(wanted.get("library") or ""))
+        except LibraryError as reason:
+            raise UserError(str(reason))
+        name = Path(str(wanted.get("figure") or "")).name
+        figure = next((f for f in self.library.figures(entry["id"]) if f["file"] == name), None)
+        if figure is None:
+            raise UserError(f"{entry['name']} has no picture {name or '(none named)'}. library_read lists a page's figures, and the name is the end of path_for_read_tool")
+        kept = sources.Checker(self.data)._keep(Path(figure["path"]), Path(name).suffix)
+        caption = str(wanted["caption"]).strip() if wanted.get("caption") is not None else figure["caption"]
+        return {"kind": "picture", "file": kept, "name": entry["name"], "page": figure["page"], "caption": caption[:300],
+                "alt": str(wanted.get("alt") or caption or "A picture from your library")[:300]}
+
+    def _with_pictures(self, problems: list[dict]) -> tuple[list[dict], list[dict]]:
+        """Swaps each item's picture for the copy the page shows. What can't be found is refused, like a bad quote."""
+        done, refused = [], []
+        for index, problem in enumerate(problems):
+            items = []
+            for number, item in enumerate(problem.get("items") or [], 1):
+                try:
+                    items.append({**item, "picture": self._picture(item["picture"])} if isinstance(item, dict) and item.get("picture") else item)
+                except UserError as reason:
+                    refused.append({"index": index, "statement": problem.get("statement"), "reason": f"item {number}: {reason}"})
+            done.append({**problem, "items": items} if problem.get("items") else problem)
+        return done, refused
 
     def _new_id(self, title: str, path_for: Callable[[str], Path]) -> str:
         stem = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "worksheet"
@@ -500,7 +532,11 @@ class Engine:
                 if field == "items":
                     question = {**question, "objective": old.get("objective_text") or question.get("objective")}
                 spec = {"statement": problem["statement"], "method": problem["method"], field: [question]}
+                if question.get("kind") == "calculation" and len(question.get("parts") or []) != 1:
+                    raise UserError("only one part changed, so give it as a numeric question with a formula")
                 _, specs, refused = self._cite_set({}, [spec], worksheet.get("references"))
+                specs, lost = self._with_pictures(specs)
+                refused += lost
                 if refused:
                     raise UserError(refused[0]["reason"])
                 step = self.build_problem(specs[0], "p1", {}, problem["origin"])["plan"]["steps"][0]
@@ -602,10 +638,16 @@ class Engine:
                 + "; ".join(uncovered)
                 + ". Call check_coverage, add any missing method with add_method, then record_coverage.")
         checked, refused = sources.check_blocks(blocks, sources.Checker(self.data, self.allow_local_sources))
+        shown = []
+        for index, block in enumerate(blocks):
+            try:
+                shown.append({**block, "picture": self._picture(block.get("picture"))} if block.get("type") == "picture" else block)
+            except UserError as reason:
+                refused.append({"index": index, "type": "picture", "reason": str(reason)})
         if refused:
             return {"ok": False, "created": False, "failed": refused}
         reply = self.call_worker("build", "doc_build", {
-            "blocks": blocks, "book_methods": request.get("book_methods") or {}, "repertoire": self.repertoire,
+            "blocks": shown, "book_methods": request.get("book_methods") or {}, "repertoire": self.repertoire,
         }, DOC_BASE_SECONDS + EXAMPLE_SECONDS * len(examples))
         if reply["failed"]:
             return {"ok": False, "created": False, "failed": reply["failed"]}
@@ -2142,7 +2184,7 @@ class Engine:
                     graded = {"status": "blank", "message": "Left blank.", "rename": {}}
                 rename.update(graded.get("rename") or {})
                 # A choice is sent as option numbers, so show the options it means.
-                shown = graded.get("readback") if step["check"]["kind"] in ("multiple_choice", "numeric") else ""
+                shown = graded.get("readback") if step["check"]["kind"] in prompts.EXACT_KINDS else ""
                 row = {"status": graded["status"], "message": graded["message"], "answer": shown or latex,
                        "key": step["answer"], "label": step["label"], "type": step["type"], "pending": False,
                        "key_format": step.get("answer_format", "math"), **_citation(step)}
@@ -2405,10 +2447,12 @@ def _step_shape(step: dict) -> dict:
     """What the page needs to draw a step's input. Figures are hidden until the step opens."""
     kind = step["check"]["kind"]
     shape = {"input": {"choice": "choice", "discussion": "discussion", "multiple_choice": "multiple_choice",
-                       "numeric": "numeric"}.get(kind, "math"),
+                       "numeric": "numeric", "match": "match", "order": "order", "control_frame": "control_frame"}.get(kind, "math"),
              "figures": step.get("figures", [])}
-    if kind in ("choice", "multiple_choice"):
+    if kind in ("choice", "multiple_choice", "match", "order"):
         shape["options"] = step["options"]
+    if kind == "match":
+        shape["left"] = step["left"]
     if kind == "multiple_choice":
         shape["multi"] = bool(step.get("multi"))
     if kind == "numeric":

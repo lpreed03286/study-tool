@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 import sympy as sp
 
 import figures
+import gdt
 from mathparse import to_sympy
 from verify import build_and_verify
 
@@ -181,6 +182,7 @@ def _example(block: dict, methods: dict, book_methods: dict) -> dict:
 
 
 def build_block(block: dict, methods: dict, book_methods: dict) -> dict:
+    gdt.check_all({key: value for key, value in block.items() if key != "drawing"})
     built = _build_block(block, methods, book_methods)
     tab = str(block.get("tab") or "").strip()
     return {**built, "tab": tab} if tab else built
@@ -224,6 +226,12 @@ def _build_block(block: dict, methods: dict, book_methods: dict) -> dict:
     if kind == "diagram":
         return {"type": kind, "svg": clean_svg(_text(block, "svg")), "alt": _text(block, "alt"),
                 "caption": _text(block, "caption", False)}
+    if kind == "drawing":
+        return {"type": kind, "figure": gdt.drawing(block.get("drawing"))}
+    if kind == "picture":
+        if (block.get("picture") or {}).get("kind") != "picture":
+            raise Refused("a picture can only come from a library file, and this couldn't be looked up")
+        return {"type": kind, "figure": block["picture"]}
     if kind == "example":
         return _example(block, methods, book_methods)
     raise Refused(f"there's no block type called {kind!r}")

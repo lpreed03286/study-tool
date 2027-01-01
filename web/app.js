@@ -139,8 +139,9 @@ function renderTex(tex, display = false) {
 
 // Text with $...$ math. Escapes the text around the math.
 function richText(text) {
-  const pieces = String(text).split(/(\$[^$]+\$)/g);
+  const pieces = String(text).split(/(\$[^$]+\$|\[(?:fcf|gdt):[^\][]*\])/g);
   return pieces.map((piece) => {
+    if (/^\[(fcf|gdt):/.test(piece)) return gdtInline(piece);
     if (piece.length > 2 && piece.startsWith("$") && piece.endsWith("$")) return renderTex(piece.slice(1, -1));
     return escapeHtml(piece);
   }).join("");
@@ -458,9 +459,12 @@ function stepTitle(step, word) {
   return title;
 }
 
+// Graded by the server on what was picked or built, so the answer reads as text and not as an equation.
+const EXACT_INPUTS = ["multiple_choice", "numeric", "match", "order", "control_frame"];
+
 function correctCard(step) {
   const card = el("article", { class: "step correct" }, stepTitle(step, "Correct"));
-  if (step.input === "multiple_choice" || step.input === "numeric") {
+  if (EXACT_INPUTS.includes(step.input)) {
     card.append(el("div", { class: "locked course-answer", html: richText(step.readback || step.draft) }));
   } else if (step.input !== "discussion") card.append(el("div", { class: "locked", html: renderTex(step.draft || step.readback, true) }));
   card.append(...figureList(step));
@@ -581,8 +585,121 @@ function numericInput(step, onChange) {
   return { input, row: el("div", { class: "numeric-row" }, input, step.unit && el("span", { class: "unit", text: step.unit })) };
 }
 
+// What the options say is listed by letter, since a menu can't show a symbol or an equation.
+function matchInput(step, onChange) {
+  const letter = (index) => String.fromCharCode(65 + index);
+  const before = /^match:([\d,]*)$/.exec(step.draft || "");
+  const picked = before ? before[1].split(",") : [];
+  const rows = step.left.map((name, index) => {
+    const select = el("select", { "aria-label": `Goes with ${name}`, "data-match": index }, el("option", { value: "", text: "Choose" }),
+      ...step.options.map((_, at) => el("option", { value: at, text: letter(at) })));
+    select.value = picked[index] || "";
+    select.addEventListener("change", () => onChange(`match:${rows.map((row) => row.querySelector("select").value).join(",")}`));
+    return el("div", { class: "match-row" }, select, el("span", { html: richText(name) }));
+  });
+  return el("div", { class: "match", "data-matching": step.id }, el("div", { class: "match-left" }, ...rows),
+    el("ol", { class: "match-options", type: "A" }, ...step.options.map((option) => el("li", { html: richText(option) }))));
+}
+
+function orderInput(step, onChange) {
+  const before = /^order:([\d,]+)$/.exec(step.draft || "");
+  let order = before ? before[1].split(",").map(Number) : step.options.map((_, index) => index);
+  const list = el("ol", { class: "order", "data-ordering": step.id });
+  const draw = () => list.replaceChildren(...order.map((option, place) => {
+    const move = (by, name, sign) => el("button", { type: "button", "aria-label": `${name} ${place + 1}`, "data-move": name, disabled: !(place + by in order), text: sign, onclick: () => {
+      [order[place], order[place + by]] = [order[place + by], order[place]];
+      draw();
+      const again = list.children[place + by].querySelector(`[data-move="${name}"]`);
+      (again.disabled ? list.children[place + by].querySelector("button:not(:disabled)") : again).focus();
+      onChange(`order:${order.join(",")}`);
+    } });
+    return el("li", {}, el("div", { class: "order-row" }, move(-1, "Up", "\u2191"), move(1, "Down", "\u2193"), el("span", { html: richText(step.options[option]) })));
+  }));
+  draw();
+  return { list, value: () => `order:${order.join(",")}` };
+}
+
+// A feature control frame, one compartment at a time, drawn as it's built.
+function frameInput(step, onChange) {
+  const [symbol = "", tolerance = "", ...datums] = (step.draft || "").split("|").map((cell) => cell.trim());
+  const read = /^(dia )?([\d.]*)((?: \([A-Z]+\)(?: [\d.]+)?)*)$/.exec(tolerance) || [];
+  const marks = [...(read[3] || "").matchAll(/\(([A-Z]+)\)(?: ([\d.]+))?/g)];
+  const choose = (name, label, options, value) => {
+    const select = el("select", { "data-frame": name, "aria-label": label }, ...options.map(([key, text]) => el("option", { value: key, text })));
+    select.value = value || "";
+    return select;
+  };
+  const material = (name, label, value) => choose(name, label, [["", "no modifier"], ["(M)", "(M) maximum material"], ["(L)", "(L) least material"]], value);
+  const characteristic = choose("symbol", "Geometric characteristic", [["", "Characteristic"], ...GDT_CHARACTERISTICS.map((name) => [name, name])], symbol);
+  const zone = el("input", { type: "checkbox", "data-frame": "zone", checked: Boolean(read[1]) });
+  const value = el("input", { type: "text", inputmode: "decimal", class: "numeric-input", "data-frame": "value", "aria-label": "Tolerance value", placeholder: "0.25", autocomplete: "off" });
+  value.value = read[2] || "";
+  const condition = material("condition", "Modifier on the tolerance", (marks.find((mark) => "ML".includes(mark[1])) || [""])[0]);
+  const other = marks.find((mark) => !"ML".includes(mark[1])) || [];
+  const extra = choose("extra", "Another modifier", [["", "nothing else"], ["(P)", "(P) projected, by"], ["(U)", "(U) unequally disposed, by"], ["(T)", "(T) tangent plane"], ["(F)", "(F) free state"]], other[1] && `(${other[1]})`);
+  const amount = el("input", { type: "text", inputmode: "decimal", class: "numeric-input", "data-frame": "amount", "aria-label": "How much", autocomplete: "off" });
+  amount.value = other[2] || "";
+  const places = ["Primary datum", "Secondary datum", "Tertiary datum"].map((name, index) => {
+    const [, letters = "", mark = ""] = /^([A-Z-]*) ?(\([ML]\))?$/.exec(datums[index] || "") || [];
+    const letter = el("input", { type: "text", class: "datum-input", maxlength: 5, "data-frame": `datum${index}`, "aria-label": name, autocomplete: "off" });
+    letter.value = letters;
+    return { name, letter, mark: material(`mark${index}`, `Modifier on the ${name.toLowerCase()}`, mark) };
+  });
+  const preview = el("div", { class: "frame-preview", "data-frame-preview": step.id, "aria-live": "polite" });
+  const build = () => {
+    const needs = ["(P)", "(U)"].includes(extra.value);
+    amount.hidden = !needs;
+    const number = value.value.trim();
+    const cells = [characteristic.value, [zone.checked && "dia", number, condition.value, extra.value, needs && amount.value.trim()].filter(Boolean).join(" ")];
+    for (const place of places) {
+      const letters = place.letter.value.trim().toUpperCase();
+      if (letters) cells.push([letters, place.mark.value].filter(Boolean).join(" "));
+    }
+    const whole = characteristic.value && /^\d*\.?\d+$/.test(number);
+    preview.innerHTML = whole ? gdtInline(`[fcf: ${cells.join(" | ").replace(/[\][]/g, "")}]`) : "";
+    if (!whole) preview.textContent = "Choose a characteristic and enter a tolerance to see the frame.";
+    return whole ? cells.join(" | ") : "";
+  };
+  const box = el("div", { class: "frame-builder", "data-frame-builder": step.id },
+    el("div", { class: "frame-row" }, characteristic),
+    el("div", { class: "frame-row" }, el("span", { class: "frame-name", text: "Tolerance" }), el("label", { class: "check" }, zone, document.createTextNode(" \u2300")), value, condition, extra, amount),
+    ...places.map((place) => el("div", { class: "frame-row" }, el("span", { class: "frame-name", text: place.name }), place.letter, place.mark)), preview);
+  box.addEventListener("input", () => onChange(build()));
+  build();
+  return { box, value: build };
+}
+
+// The input for one of these questions, and how to read it when Submit is pressed.
+function exactInput(step, onChange) {
+  if (step.input === "match") {
+    let picked = step.draft || "";
+    return { node: matchInput(step, (value) => { picked = value; onChange(value); }), value: () => (/^match:\d+(,\d+)*$/.test(picked) ? picked : ""), missing: "Choose something for every one first." };
+  }
+  if (step.input === "order") {
+    const { list, value } = orderInput(step, onChange);
+    return { node: list, value, missing: "" };
+  }
+  const { box, value } = frameInput(step, onChange);
+  return { node: box, value, missing: "Choose a characteristic and enter a tolerance first." };
+}
+
+function exactCard(step) {
+  const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step), ...figureList(step), el("p", { class: "prompt", html: richText(step.prompt) }));
+  const input = exactInput(step, (value) => queueDraft(step.id, value));
+  const submit = el("button", { class: "primary", text: "Submit", "data-action": "submit" });
+  submit.addEventListener("click", () => {
+    const latex = input.value();
+    return latex ? run({ action: "submit", step: step.id, latex }, submit) : toast(input.missing);
+  });
+  card.append(input.node, el("div", { class: "actions" }, submit, hintButton(step), skipButton(step), explainButton(step)));
+  const feedback = feedbackBox(step);
+  if (feedback) card.append(feedback);
+  card.append(...explainParts(step), ...hintBoxes(step));
+  return card;
+}
+
 function multipleChoiceCard(step) {
-  const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step));
+  const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step), ...figureList(step));
   card.append(el("p", { class: "prompt", html: richText(step.prompt) }));
   let picked = step.draft;
   card.append(optionsInput(step, `choice-${step.id}`, (value) => { picked = value; queueDraft(step.id, value); }));
@@ -600,7 +717,7 @@ function multipleChoiceCard(step) {
 }
 
 function numericCard(step) {
-  const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step));
+  const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step), ...figureList(step));
   card.append(el("p", { class: "prompt", html: richText(step.prompt) }));
   const { input, row } = numericInput(step, (value) => queueDraft(step.id, value));
   card.append(row);
@@ -738,6 +855,7 @@ function openCard(step, problem) {
   if (step.input === "choice") return choiceCard(step);
   if (step.input === "multiple_choice") return multipleChoiceCard(step);
   if (step.input === "numeric") return numericCard(step);
+  if (EXACT_INPUTS.includes(step.input)) return exactCard(step);
   if (step.input === "discussion") return discussionCard(step);
   const card = el("article", { class: "step open", "data-open-step": step.id }, stepTitle(step));
   card.append(el("p", { class: "prompt", html: richText(step.prompt) }));
@@ -806,7 +924,12 @@ function examCard(step, problem) {
     card.append(work);
     return card;
   }
+  if (EXACT_INPUTS.includes(step.input)) card.append(...figureList(step));
   card.append(el("p", { class: "prompt", html: richText(step.prompt) }));
+  if (["match", "order", "control_frame"].includes(step.input)) {
+    card.append(exactInput(step, (value) => queueDraft(step.id, value)).node);
+    return card;
+  }
   if (step.input === "choice") {
     card.append(choiceInput(step, `exam-${state.view.active}-${step.id}`, (option) => {
       act({ action: "draft", step: step.id, latex: option }).catch(() => {});
@@ -946,6 +1069,12 @@ function legendRow(entries) {
 }
 
 function renderFigure(figure) {
+  if (figure.kind === "drawing" || figure.kind === "picture") {
+    return el("figure", { class: `figure ${figure.kind}`, "data-figure": figure.kind },
+      figure.kind === "drawing" ? gdtDrawing(figure) : el("img", { src: `/source/${figure.file}?${new URLSearchParams({ token: TOKEN })}`, alt: figure.alt }),
+      figure.caption && el("p", { class: "fig-caption", html: richText(figure.caption) }),
+      figure.kind === "picture" && el("p", { class: "fig-caption", text: `From ${figure.name}, page ${figure.page}` }));
+  }
   const box = el("figure", { class: "figure", "data-figure": figure.kind });
   if (figure.title) box.append(el("figcaption", { class: "fig-title", text: figure.title }));
   box.append(figure.kind === "phase" ? phaseChart(figure) : lineChart(figure));
@@ -1152,7 +1281,7 @@ function examResults(exam) {
       const item = el("div", { class: `result-row ${good ? "correct" : "wrong"}` },
         el("div", {}, el("span", { html: richText(row.label) }),
           el("span", { class: "mark", text: row.pending ? "  Waiting on Claude" : good ? `  Correct${partial}` : row.status === "blank" ? "  Blank" : `  Not correct${partial}` })));
-      if (row.answer) item.append(el("div", { html: `You wrote: ${renderTex(row.answer)}` }));
+      if (row.answer) item.append(el("div", { html: `You ${row.key_format === "text" ? "answered" : "wrote"}: ${row.key_format === "text" ? richText(row.answer) : renderTex(row.answer)}` }));
       if (row.work) item.append(el("div", { html: `You wrote: ${richText(row.work)}` }));
       const points = pointList(row);
       if (points) item.append(points);
@@ -2266,7 +2395,7 @@ function docBlock(block) {
   if (block.type === "note") {
     return el("div", { class: "note-box" }, block.title && el("h4", { html: richText(block.title) }), el("p", { html: richText(block.text) }));
   }
-  if (block.type === "plot") return renderFigure(block.figure);
+  if (block.type === "plot" || block.type === "drawing" || block.type === "picture") return renderFigure(block.figure);
   if (block.type === "diagram") {
     // As an image, so the drawing can't run anything or load anything.
     return el("figure", { class: "figure diagram" },

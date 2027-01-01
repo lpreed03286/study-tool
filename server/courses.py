@@ -19,7 +19,7 @@ PHASES = ("intake", "research", "planning", "syllabus", "active", "complete")
 LOCKED, AVAILABLE, GENERATING, IN_PROGRESS, MASTERED, TESTED_OUT = (
     "locked", "available", "generating", "in_progress", "mastered", "tested_out")
 DONE = {MASTERED, TESTED_OUT}
-ASSESSMENT_KINDS = ("multiple_choice", "numeric", "short_answer", "math")
+ASSESSMENT_KINDS = ("multiple_choice", "numeric", "short_answer", "match", "order", "find_mistake", "calculation", "control_frame", "math")
 EXAMPLES = ("worked_first", "after_theory", "none")
 ROLES = ("lesson", "check", "practice", "placement")
 INTAKE_FIELDS = ("goal", "intention", "intention_details", "end_goal", "background", "time_per_week", "materials",

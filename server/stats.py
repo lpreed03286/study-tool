@@ -93,18 +93,24 @@ def _place(worksheet: dict, problem: dict, step: dict) -> dict:
     name = worksheet.get("topic") or (worksheet.get("textbook") or {}).get("name") or "No topic"
     return {"class": name, "topic": topic, "sort": sort, "section": section, "step": _words(step["type"]),
             "method": problem["method"], "book": worksheet.get("textbook") or {}, "sources": step.get("sources") or [],
-            "item": step["check"]["kind"], "options": step.get("options") or []}
+            "item": {"course_find_mistake": "find_mistake", "course_calculation": "calculation"}.get(step["type"], step["check"]["kind"]), "options": step.get("options") or []}
 
 
 def _their_answer(step: dict, record: dict) -> dict:
     """The last wrong answer, as math or as words, whichever it was."""
     wrong, own = record.get("last_wrong") or "", record.get("own") or {}
     options = step.get("options") or []
+    kind = step["check"]["kind"]
+    if wrong and kind == "control_frame":
+        return {"text": f"[fcf: {wrong}]"}
     if wrong and options:
         picked = [int(n) for n in re.findall(r"\d+", wrong) if int(n) < len(options)]
+        names = step["left"] if kind == "match" else []
+        if kind == "match" and len(picked) == len(names):
+            return {"text": "; ".join(f"{name} \u2192 {options[n]}" for name, n in zip(names, picked))}
         return {"text": "; ".join(options[n] for n in picked)}
     if wrong:
-        return {"text": wrong} if step["check"]["kind"] == "numeric" else {"math": wrong}
+        return {"text": wrong} if kind == "numeric" else {"math": wrong}
     return {"text": own["work"].strip()} if own.get("work") else {}
 
 
@@ -277,7 +283,8 @@ def view(data: Path, class_key: str = "", topic: str = "", kind: str = "", now: 
             "missed": missed[:MISSES_SHOWN] if topic else [], "missed_total": len(missed)}
 
 
-ITEM_KINDS = {"multiple_choice": "multiple_choice", "numeric": "numeric", "discussion": "short_answer"}
+ITEM_KINDS = {"match": "match", "order": "order", "control_frame": "control_frame",
+              "find_mistake": "find_mistake", "calculation": "calculation", "multiple_choice": "multiple_choice", "numeric": "numeric", "discussion": "short_answer"}
 
 
 # --- Exams the student is getting ready for ---

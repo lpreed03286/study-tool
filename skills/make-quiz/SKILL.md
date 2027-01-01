@@ -22,7 +22,7 @@ If there are no references, ask once in the terminal whether they have notes, sl
 - Count: what they asked for, or 10. At most 20 items per problem, so split a longer quiz into one problem per topic or reference section.
 - If the request says it's practice for the student's weak spots, a review or a practice exam, cover only what it lists, and use the section and objective names it gives exactly.
 - Cover the references evenly unless they named a focus. Don't pile questions onto the first few pages.
-- Kinds from the form: use only the kinds the request lists (multiple choice, true or false, written answers, numeric answers), spread fairly evenly across them. With none named, mix multiple choice and written answers, about two thirds multiple choice, and use numeric for any question with a computed number.
+- Kinds from the form: use only the kinds the request lists (multiple choice, true or false, written answers, numeric answers, calculations, matching, putting in order, finding the mistake, feature control frames), spread fairly evenly across them. With none named, mix multiple choice and written answers, about two thirds multiple choice, and use numeric for any question with a computed number.
 - Difficulty: `textbook` asks what the references state; `easier` asks recall of terms and plain facts; `harder` asks to apply, compare or spot an exception the references describe; `challenge` combines ideas from two or more places in them. Harder means more thinking, never trick wording.
 
 ## 3. Write each item from a passage
@@ -39,6 +39,13 @@ Work passage first: find the passage, then write the question it answers. Don't 
   - `grading`: how strict to be with this question. `strict` is pass or fail with every point needed, for definitions, rules, safety limits and anything that's wrong if it's nearly right. `standard` gives partial credit and counts as right from 75%, for most explanations. `lenient` credits the main idea and counts as right from half, for opinions, comparisons and first looks at a topic.
   - If the student chose one strictness for the whole quiz, pass it to `create_set` as `grading` and leave it off the questions.
 - **Numeric:** `answer`, `unit` and a `tolerance`, with the number from the references or computed from values in them.
+- **Numeric with a `formula`:** if the number is worked out, add the arithmetic, like `"formula": "10.4 - 10.1"`. The server works it out again and refuses an answer that doesn't agree. A student may answer in another unit of the same kind (in for mm), and it's converted.
+- **`calculation`:** one problem in up to 8 `parts`, each graded by itself. A part is `{"prompt", "formula", "answer", "unit", "tolerance", "name"}`, where `name` lets a later formula use its value: `"name": "bonus"`, then `"formula": "0.2 + bonus"`. Put the given values in the item's own `prompt`.
+- **`match`:** `pairs` of `{"left", "right"}`, 2 to 8, plus optional `extra` wrong rights. Each right goes with exactly one left. Good for symbols and their names, or terms and what they control.
+- **`order`:** `sequence`, 3 to 8 entries in the right order. The page mixes them. Use it only where the reference fixes the order.
+- **`find_mistake`:** `lines`, 2 to 8 statements, frames or steps with exactly one wrong, `wrong` as its index, and `why`, which says what's wrong and what it should be.
+- **`control_frame`:** the student builds a one-row feature control frame. `answer` is the frame, like `"position | dia 0.25 (M) | A | B | C"`. The prompt has to give everything needed for exactly one right frame: the characteristic's purpose, the tolerance, the material condition and the datums in order.
+- **Any item** can have a `drawing` of a part or a `picture` from a library document beside it, and GD&T symbols in its text. **Read `drawings.md` in this skill's folder before writing any of these.**
 - `nudge` points to where in the material to look without giving the answer. `method_hint` names the idea or term. `objective` is the topic or reference section, so results group by it.
 
 ## 4. Cite every item
