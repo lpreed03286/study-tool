@@ -1777,7 +1777,7 @@ def test_a_guide_can_cite_a_library_page(server, home):
     home.goto(f"{server.url}&doc={doc['doc']}")
     link = home.locator(".doc-body a.source-link")
     link.wait_for()
-    assert link.inner_text() == "[1] My notes, part 1" and link.get_attribute("href").startswith(f"/file/{made['id']}?") and link.get_attribute("href").endswith("#page=1")
+    assert link.inner_text() == "[1] My notes, part 1" and link.get_attribute("href").startswith(f"/file/{made['id']}?") and link.get_attribute("href").endswith("#:~:text=restoring%20force%20is%20proportional%20to%20the%20displacement")
 
 
 def test_the_home_page_is_the_dashboard_and_old_list_links_open_it(server, home):
@@ -2016,9 +2016,69 @@ def test_export_downloads_what_is_showing_and_import_brings_it_back(server, libr
     bad = tmp_path / "bad.zip"
     bad.write_bytes(b"not a zip")
     import_through_add_files(tab, bad)
-    tab.wait_for_function("document.getElementById('toast').textContent.includes(\"isn't a library export\")")
+    tab.locator("#library-progress .failed", has_text="can't be opened").wait_for()
     tab.errors.clear()
     assert tab.locator("#library-export").is_visible() and tab.locator("#library-add").is_visible()
+
+
+def test_a_folder_becomes_one_file_per_document_and_claude_files_them(server, library_page, tmp_path):
+    tab, stamp, before = library_page, time.time_ns(), len(server.prompts)
+    folder = tmp_path / f"Standards-{stamp}"
+    (folder / "A" / "figures").mkdir(parents=True)
+    (folder / "A" / f"flanges-{stamp}.md").write_text("<!-- PDF page 1 -->\n![A flange](figures/f.png)\nFlanges shall be flat.\n"
+                                                      f"<!-- PDF page 2 -->\nBolts are covered here. {stamp}\n")
+    (folder / "A" / "figures" / "f.png").write_bytes(b"\x89PNG")
+    (folder / f"bolts-{stamp}.txt").write_text(f"Bolts hold flanges together, as these notes explain at length. {stamp}")
+    (folder / "setup.exe").write_bytes(b"MZ")
+    tab.locator("#library-add").click()
+    assert "folders or zips" in tab.locator("#library-drop").inner_text() and tab.locator("#library-folder-pick").is_visible()
+    tab.locator("#library-folder").set_input_files(str(folder))
+    assert tab.locator("#library-chosen li").inner_text() == f"{folder.name} (folder, 4 files)\nRemove"
+    tab.check("#library-decide")
+    tab.screenshot(path=SHOTS / f"38-add-folder-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    tab.locator("#library-submit").click()
+    row = tab.locator("#library-progress li", has_text=folder.name)
+    tab.locator("#library-progress details").wait_for()
+    assert f"{folder.name}: added 2 documents with 1 figure." in row.inner_text() and "1 file not added" in row.inner_text()
+    tab.locator("#library-progress summary").click()
+    assert "setup.exe: .exe isn't supported" in row.inner_text()
+    tab.screenshot(path=SHOTS / f"39-added-folder-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    tab.locator("#library-cancel").click()
+    shown = tab.locator(".library-row", has_text=f"flanges-{stamp}.md")
+    shown.wait_for()
+    assert "2 pages" in shown.inner_text() and "Unsorted" in shown.inner_text()
+    sent = wait_for_prompt(server, before)["text"]
+    assert "Unsorted" in sent and shown.get_attribute("data-library-file") in sent
+    assert tab.errors == []
+
+
+def test_a_dropped_folder_is_read_whole_and_an_unreadable_file_says_so(server, library_page):
+    tab, stamp = library_page, time.time_ns()
+    tab.locator("#library-add").click()
+    # A test can't drop a real folder, so this stands in for what the browser hands over, in pieces.
+    tab.evaluate("""async (stamp) => {
+      const file = (name, text) => ({ isFile: true, isDirectory: false, name, file: (done) => done(new File([text], name)) });
+      const folder = (name, pieces) => ({ isFile: false, isDirectory: true, name,
+        createReader: () => { const left = [...pieces, []]; return { readEntries: (done) => done(left.shift()) }; } });
+      const top = folder(`Dropped-${stamp}`, [[file(`one-${stamp}.txt`, `First words in a dropped folder ${stamp}`)],
+        [folder("deep", [[file(`two-${stamp}.txt`, `Second words, further down ${stamp}`)]]), file(".DS_Store", "x")]]);
+      const ghost = new File(["x"], top.name);
+      await addDropped(shelf.chosen, { items: [{ webkitGetAsEntry: () => top }], files: [ghost] }, true);
+      showChosenFiles();
+    }""", str(stamp))
+    assert tab.locator("#library-chosen li").all_inner_texts() == [f"Dropped-{stamp} (folder, 2 files)\nRemove"]
+    tab.fill("#library-class-name", f"Dropped {stamp}")
+    tab.locator("#library-submit").click()
+    for name in ("one", "two"):
+        tab.locator(".library-row", has_text=f"{name}-{stamp}.txt").wait_for()
+    assert tab.errors == []
+
+    told = tab.evaluate("""async () => {
+      const real = window.fetch;
+      window.fetch = (address, options) => (options && options.method === "POST" ? Promise.reject(new TypeError("no")) : real(address, options));
+      try { await sendFile("/api/files/upload?name=x.txt", "x"); } catch (error) { return error.message; } finally { window.fetch = real; }
+    }""")
+    assert "browser couldn't read it" in told and "isn't running" not in told
 
 
 def import_through_add_files(tab, path):

@@ -66,6 +66,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/worker.py        the process that does the math, so it can be killed
     server/prompts.py       what Claude is asked
     server/library.py       the library: saved text, search and overviews
+    server/bundle.py        zips and folders of documents, and the pictures a document shows
     server/search_index.py  ranked search over the saved pages, built in memory
     server/stats.py         the Statistics page's numbers, and the dated history of answers
     server/sources.py       opens each cited page and checks its quote

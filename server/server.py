@@ -406,7 +406,8 @@ def make_handler(app: App):
             finally:
                 path.unlink(missing_ok=True)
 
-        def _import(self) -> None:
+        def _import(self, url) -> None:
+            """A library export, or a zip or folder of documents. The details are for the last two."""
             if not self._authorised():
                 return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
             length = self._length()
@@ -425,7 +426,8 @@ def make_handler(app: App):
                             break
                         out.write(chunk)
                         remaining -= len(chunk)
-                return self._json(app.engine.library.import_zip(Path(temporary)))
+                query = {k: v[0] for k, v in parse_qs(url.query).items()}
+                return self._json(app.engine.library.add_packed(Path(temporary), query, query.get("folder") == "1"))
             except LibraryError as refusal:
                 return self._json({"error": str(refusal)}, HTTPStatus.BAD_REQUEST)
             except Exception:
@@ -524,7 +526,7 @@ def make_handler(app: App):
             if urlparse(self.path).path == "/api/files/upload":
                 return self._upload(urlparse(self.path))
             if urlparse(self.path).path == "/api/files/import":
-                return self._import()
+                return self._import(urlparse(self.path))
             if not self._authorised():
                 return self._json({"error": "not authorised"}, HTTPStatus.FORBIDDEN)
             length = self._length()

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -19,6 +20,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import bundle as bundles
 from programs import program
 from search_index import SearchIndex, words
 from storage import read_json, write_json
@@ -38,6 +40,8 @@ TEXT_PART_CHARS = 3000
 MAX_READ_PAGES = 40
 OUTLINE_CHARS = 80
 CONVERT_SECONDS = 180
+UNSORTED = "Unsorted"  # Where files wait until Claude reads them and picks a topic.
+FIGURE_NAME = r"\d{4,}\.(?:png|jpg|jpeg)"
 DETAILS = ("class_name", "class_number", "subject", "doc_type")
 
 
@@ -156,8 +160,9 @@ class Library:
             raise LibraryError("Give the topic a name.")
         return clean
 
-    def add(self, source: Path, name: str, details: dict) -> dict:
-        """source is moved in. A file already in that class is reported, not stored twice."""
+    def add(self, source: Path, name: str, details: dict, bundle=None, at: str = "") -> dict:
+        """source is moved in. A file already in that class is reported, not stored twice. One that came
+        in a bundle says where it was in it, and brings the pictures its text shows."""
         clean = self._clean_details(details)
         name = Path(str(name).replace("\\", "/")).name or "file"
         ext = Path(name).suffix.lower()
@@ -170,7 +175,8 @@ class Library:
         label = class_label(clean)
         with self.lock:
             for entry in self.all():
-                if entry["sha256"] == digest and class_label(entry) == label:
+                # Claude may have filed an earlier copy anywhere, so an unsorted one is looked for everywhere.
+                if entry["sha256"] == digest and label in (class_label(entry), UNSORTED):
                     return {**entry, "duplicate": True}
         file_id = uuid.uuid4().hex[:12]
         folder = self._folder(file_id)
@@ -178,13 +184,15 @@ class Library:
         try:
             original = folder / f"original{ext}"
             shutil.move(str(source), original)
-            pages, needs_reading = self._extract(original, ext, folder)
+            pages, needs_reading, unit = self._extract(original, ext, folder)
+            figures = self._attach(pages, bundle, at, folder) if bundle and ext in TEXT else []
             for number, text in enumerate(pages, 1):
                 self._page_path(file_id, number).write_text(text)
             entry = {
                 "id": file_id, "name": name, "ext": ext, "sha256": digest, "size": size, "added_at": time.time(), **clean,
-                "unit": "slide" if ext in SLIDES else "part" if ext in TEXT else "page", "pages": len(pages),
+                "unit": unit, "pages": len(pages),
                 "needs_reading": needs_reading, "summary": "", "topics": [], "indexed_at": None,
+                **({"folder": Path(at).parent.as_posix()[:300]} if "/" in at else {}), **({"figures": len(figures)} if figures else {}),
             }
             self._save(entry)
         except Exception:
@@ -194,17 +202,99 @@ class Library:
         return entry
 
     @staticmethod
-    def _extract(original: Path, ext: str, folder: Path) -> tuple[list[str], list[int]]:
+    def _extract(original: Path, ext: str, folder: Path) -> tuple[list[str], list[int], str]:
+        """The text of each page, the pages that are only pictures, and what this kind of file calls a page."""
         if ext in IMAGES:
-            return [""], [1]
+            return [""], [1], "page"
         if ext in TEXT:
-            return _text_parts(original.read_text(errors="replace")), []
+            text = original.read_text(errors="replace")
+            marked = bundles.marked_pages(text)
+            return (marked, [], "page") if marked else (_text_parts(text), [], "part")
         pdf = _to_pdf(original, folder) if ext in OFFICE else original
         pages = _pdf_pages(pdf)
         pictures = _pages_with_pictures(pdf)
         # With no way to see pictures, a nearly empty page still might be a scan.
         return pages, [number for number, text in enumerate(pages, 1) if len(_words(text)) < MIN_PAGE_WORDS
-                       and (pictures is None or number in pictures)]
+                       and (pictures is None or number in pictures)], "slide" if ext in SLIDES else "page"
+
+    def _attach(self, pages: list[str], bundle, at: str, folder: Path) -> list[dict]:
+        """Keeps the pictures a text file shows beside it, and leaves each one's caption in the text."""
+        found = bundles.Figures(at, {name for name in bundle.sizes if Path(name).suffix.lower() in IMAGES})
+        for number, text in enumerate(pages, 1):
+            pages[number - 1] = found.page(text, number)
+        if found.names:
+            (folder / "figures").mkdir()
+            for source, name in found.names.items():
+                bundle.copy(source, folder / "figures" / name)
+            write_json(folder / "figures.json", found.shown)
+        return found.shown
+
+    def add_bundle(self, bundle, details: dict) -> dict:
+        """Every document in a zip or folder, as a file of its own. What can't be used is reported
+        and doesn't stop the rest."""
+        self._clean_details(details)
+        if len(bundle.sizes) > bundles.MAX_FILES:
+            raise LibraryError(f"That has {len(bundle.sizes)} files, and the most at once is {bundles.MAX_FILES}. Add it in smaller pieces.")
+        if sum(bundle.sizes.values()) > MAX_IMPORT_BYTES:
+            raise LibraryError("That's too large to unpack.")
+        self.root.mkdir(parents=True, exist_ok=True)
+        added, duplicates, skipped, unused = [], [], [], 0
+        kinds = {name: Path(name).suffix.lower() for name in sorted(bundle.sizes)}
+        pictures = {name for name, ext in kinds.items() if ext in IMAGES}
+        shown: set[str] = set()
+
+        def take(name: str) -> None:
+            base = Path(name).name
+            if bundle.sizes[name] > MAX_FILE_BYTES:
+                skipped.append({"name": base, "why": f"over {MAX_FILE_BYTES // 1_000_000} MB"})
+                return
+            handle, temporary = tempfile.mkstemp(dir=self.root.parent, prefix="upload", suffix=".tmp")
+            os.close(handle)
+            try:
+                bundle.copy(name, Path(temporary))
+                if kinds[name] in TEXT:
+                    # Noted even if this document turns out to be here already, so its pictures aren't added alone.
+                    links = bundles.Figures(name, pictures)
+                    links.page(Path(temporary).read_text(errors="replace"), 1)
+                    shown.update(links.names)
+                entry = self.add(Path(temporary), base, details, bundle, name)
+                if entry.get("duplicate"):
+                    duplicates.append(base)
+                else:
+                    added.append({key: entry.get(key, 0) for key in ("id", "name", "pages", "unit", "figures")})
+            except (LibraryError, bundles.BundleError) as reason:
+                skipped.append({"name": base, "why": str(reason).removeprefix(f"{base}: ")})
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+
+        for name, ext in kinds.items():
+            if ext in ALLOWED and ext not in IMAGES:
+                take(name)
+            elif ext not in IMAGES:
+                skipped.append({"name": Path(name).name, "why": f"{ext or 'this type'} isn't supported"})
+        beside = {Path(name).parent for name in shown}
+        for name in sorted(pictures - shown):
+            if Path(name).parent in beside:
+                unused += 1  # In a document's picture folder, but the document never shows it.
+            else:
+                take(name)
+        return {"bundle": True, "added": added, "duplicates": duplicates, "skipped": skipped, "pictures_not_used": unused}
+
+    def add_packed(self, path: Path, details: dict, folder: bool) -> dict:
+        """What the page sent: a folder, a library export, or any other zip."""
+        try:
+            bundle = bundles.FolderBundle(path) if folder else bundles.ZipBundle(path)
+        except bundles.BundleError as reason:
+            raise LibraryError(str(reason))
+        try:
+            return self.import_zip(path) if EXPORT_MANIFEST in bundle.sizes and not folder else self.add_bundle(bundle, details)
+        finally:
+            bundle.close()
+
+    def figures(self, file_id: str) -> list[dict]:
+        """The pictures kept with a file: which page shows each one, its caption, and where it is."""
+        folder = self._folder(file_id)
+        return [{**figure, "path": str(folder / "figures" / figure["file"])} for figure in read_json(folder / "figures.json", [])]
 
     # --- Moving files between libraries ---------------------------------------
 
@@ -251,7 +341,8 @@ class Library:
         indexed = raw.get("indexed_at") if isinstance(raw.get("indexed_at"), (int, float)) else None
         return {"name": Path(str(raw.get("name") or f"file{ext}").replace("\\", "/")).name[:200] or f"file{ext}", "ext": ext, **details,
                 "unit": unit, "pages": pages, "needs_reading": reading, "summary": str(raw.get("summary") or "")[:5000],
-                "topics": topics, "indexed_at": indexed}, str(raw.get("id", ""))
+                "topics": topics, "indexed_at": indexed,
+                **({"folder": str(raw["folder"])[:300]} if raw.get("folder") else {})}, str(raw.get("id", ""))
 
     def import_zip(self, source: Path) -> dict:
         """Nothing in the zip chooses where anything is written. Each name is matched, then built here."""
@@ -306,6 +397,12 @@ class Library:
                     match = re.fullmatch(re.escape(prefix) + r"pages/(\d{5})(\.desc)?\.txt", name)
                     if match and 1 <= int(match.group(1)) <= entry["pages"]:
                         wanted[name] = f"pages/{match.group(1)}{match.group(2) or ''}.txt"
+                figures = self._imported_figures(archive, sizes, prefix, entry["pages"])
+                if figures:
+                    (folder / "figures").mkdir()
+                    wanted.update({f"{prefix}figures/{figure['file']}": f"figures/{figure['file']}" for figure in figures})
+                    write_json(folder / "figures.json", figures)
+                    entry["figures"] = len(figures)
                 for name, target in wanted.items():
                     with archive.open(name) as data, open(folder / target, "wb") as out:
                         shutil.copyfileobj(data, out)
@@ -316,6 +413,18 @@ class Library:
                 raise
             self._write_overview(label)
         return entry
+
+    @staticmethod
+    def _imported_figures(archive: zipfile.ZipFile, sizes: dict, prefix: str, pages: int) -> list[dict]:
+        """Only pictures that are really in the zip, under the names this library gives them."""
+        try:
+            listed = json.loads(archive.read(f"{prefix}figures.json"))
+        except (KeyError, ValueError):
+            return []
+        return [{"file": figure["file"], "page": figure["page"], "caption": str(figure.get("caption") or "")[:300]}
+                for figure in (listed if isinstance(listed, list) else [])
+                if isinstance(figure, dict) and isinstance(figure.get("page"), int) and 1 <= figure["page"] <= pages
+                and re.fullmatch(FIGURE_NAME, str(figure.get("file"))) and f"{prefix}figures/{figure['file']}" in sizes]
 
     def update(self, file_id: str, details: dict) -> dict:
         with self.lock:
@@ -361,7 +470,8 @@ class Library:
         lines = []
         for page in range(1, self.get(file_id)["pages"] + 1):
             text = self.stored_text(file_id, page)
-            first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+            filled = [line.strip() for line in text.splitlines() if line.strip()]
+            first = next((line for line in filled if not line.startswith("[Figure:")), filled[0] if filled else "")
             lines.append({"page": page, "first_line": first[:OUTLINE_CHARS]})
         return lines
 
@@ -380,9 +490,12 @@ class Library:
         if len(wanted) > MAX_READ_PAGES:
             raise LibraryError(f"That's {len(wanted)} pages, and the limit is {MAX_READ_PAGES} at a time. Search for what you need first.")
         unread = self._unread(entry)
+        shown: dict[int, list[dict]] = {}
+        for figure in self.figures(file_id) if entry.get("figures") else []:
+            shown.setdefault(figure["page"], []).append({"caption": figure["caption"], "path_for_read_tool": figure["path"]})
         return {"file": file_id, "name": entry["name"], "unit": entry["unit"],
-                "pages": [{"page": page, "text": self._page_text(file_id, page),
-                           "picture_not_read_yet": page in unread} for page in wanted]}
+                "pages": [{"page": page, "text": self._page_text(file_id, page), "picture_not_read_yet": page in unread,
+                           **({"figures": shown[page]} if page in shown else {})} for page in wanted]}
 
     def _unread(self, entry: dict) -> list[int]:
         return [page for page in entry["needs_reading"] if not self._page_path(entry["id"], page, True).exists()]
@@ -445,7 +558,8 @@ class Library:
                 continue
             view = self.view_path(entry["id"])
             out.append({"file": entry["id"], "name": entry["name"], "class": class_label(entry), "doc_type": entry["doc_type"],
-                        "unit": entry["unit"], "pages": entry["pages"], "pictures_to_read": unread, "path_for_read_tool": str(view)})
+                        "unit": entry["unit"], "pages": entry["pages"], "pictures_to_read": unread, "path_for_read_tool": str(view),
+                        **{key: entry[key] for key in ("folder", "figures") if entry.get(key)}})
         return out
 
     # --- The overview Claude reads first -------------------------------------

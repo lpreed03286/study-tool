@@ -296,6 +296,8 @@ const HELP_GROUPS = [
           "Tick Let Claude read them and choose the topic, area and type, and the files wait under Unsorted while Claude reads each one and files it, reusing your topics where they fit.",
           "A course code like MATH 201 is optional: tick It has a course code to add one.",
           "Keep each topic's name consistent, since that's how files and everything you make are grouped. Suggestions appear as you type. A course code like MATH 201 is optional, and an area like Science or Languages groups topics on your home page.",
+          "To add many documents at once, drop a folder or a zip, or press [[Choose a folder]]. Each document inside becomes its own file. With [[Let Claude read them and choose]] ticked, Claude files each one under a topic.",
+          "Documents converted to Markdown keep their pictures: the ones a document shows are stored with it instead of filling your library. If the text marks its PDF pages, those page numbers are used.",
           "Your original files aren't changed. The library keeps its own copy, stored in a hidden folder in your home folder, so back it up with [[Export]] if it matters.",
           "PowerPoint speaker notes aren't included.",
         ],

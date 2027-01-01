@@ -2142,6 +2142,8 @@ function sourceAddress(source) {
   if (source.kind === "file" || source.kind === "library") {
     const query = new URLSearchParams({ token: TOKEN });
     const route = source.kind === "library" ? "file" : "source";
+    // A text file has no pages to jump to, so the link looks for the quote, as it does on a web page.
+    if (/\.(md|txt)$/i.test(source.name || "")) return `/${route}/${source.file_id}?${query}#:~:text=${encodeURIComponent(source.quote).replaceAll("-", "%2D")}`;
     return `/${route}/${source.file_id}?${query}${source.page ? `#page=${source.page}` : ""}`;
   }
   // A text fragment asks the browser to scroll to the quote. Where it doesn't, the page just opens at the top.
@@ -2514,6 +2516,7 @@ function openLibraryDialog(file = null) {
   $("library-progress").hidden = true;
   $("library-progress").replaceChildren();
   $("library-drop").hidden = Boolean(file);
+  $("library-folder-box").hidden = Boolean(file);
   $("library-dialog-title").textContent = file ? `Edit ${file.name}` : "Add files to your library";
   $("library-submit").textContent = file ? "Save" : "Add to library";
   $("library-submit").disabled = false;
@@ -2534,7 +2537,7 @@ function openLibraryDialog(file = null) {
 
 function showChosenFiles() {
   $("library-drop-text").textContent = shelf.chosen.length ? MORE_FILES_TEXT
-    : "Drop files here, or click to choose. PDF, Word, PowerPoint, images and text files are all fine, and so is a library export (.zip).";
+    : "Drop files, folders or zips here, or click to choose files. PDF, Word, PowerPoint, images and text files are all fine. A folder or zip can hold many documents, each added on its own.";
   drawChosenFiles("library-chosen", shelf.chosen, showChosenFiles);
 }
 
@@ -2573,8 +2576,52 @@ function addFiles(list, files) {
   }
 }
 
+// A chosen folder sits in the list like a file: one row, holding everything inside it.
+function folderOf(name, files) {
+  const kept = files.filter(({ path }) => !path.split("/").some((part) => part.startsWith(".")));
+  return { folder: true, name, files: kept, size: kept.reduce((sum, { file }) => sum + file.size, 0), lastModified: kept.length };
+}
+
+async function readFolder(entry) {
+  const files = [];
+  const walk = async (place, path) => {
+    if (place.isFile) {
+      files.push({ path, file: await new Promise((done, failed) => place.file(done, failed)) });
+      return;
+    }
+    const reader = place.createReader();
+    // A browser hands over a big folder in pieces, and an empty piece means that was all.
+    for (;;) {
+      const piece = await new Promise((done, failed) => reader.readEntries(done, failed));
+      if (!piece.length) return;
+      for (const inside of piece) await walk(inside, `${path}/${inside.name}`);
+    }
+  };
+  await walk(entry, entry.name);
+  return folderOf(entry.name, files);
+}
+
+// What was dropped has to be taken before the first wait, since the browser empties it after the event.
+async function addDropped(list, data, folders) {
+  const entries = [...data.items].map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null)).filter(Boolean);
+  const directories = entries.filter((entry) => entry.isDirectory);
+  const names = new Set(directories.map((entry) => entry.name));
+  addFiles(list, [...data.files].filter((file) => !names.has(file.name)));
+  if (!directories.length) return;
+  if (!folders) return toast("Add a folder on the Library page. Here, choose the files themselves.");
+  for (const directory of directories) {
+    try {
+      const folder = await readFolder(directory);
+      if (folder.files.length) addFiles(list, [folder]);
+      else toast(`${folder.name} is empty.`);
+    } catch {
+      toast(`${directory.name} couldn't be read. Zip it and add the zip instead.`);
+    }
+  }
+}
+
 // files() returns the list to add to, since each form swaps in a new one when it opens; show() redraws.
-function setupFilePicker(zoneId, inputId, files, show) {
+function setupFilePicker(zoneId, inputId, files, show, folders = false) {
   const zone = $(zoneId);
   const input = $(inputId);
   input.addEventListener("change", () => {
@@ -2593,8 +2640,7 @@ function setupFilePicker(zoneId, inputId, files, show) {
   zone.addEventListener("drop", (event) => {
     event.preventDefault();
     zone.classList.remove("dragging");
-    addFiles(files(), event.dataTransfer.files);
-    show();
+    addDropped(files(), event.dataTransfer, folders).then(show);
   });
 }
 
@@ -2603,41 +2649,65 @@ function drawChosenFiles(listId, files, show) {
   const list = $(listId);
   list.hidden = !files.length;
   list.replaceChildren(...files.map((file, index) => el("li", {},
-    el("span", { text: file.name }),
+    el("span", { text: file.folder ? `${file.name} (folder, ${file.files.length} file${file.files.length === 1 ? "" : "s"})` : file.name }),
     el("button", { type: "button", class: "chosen-remove", text: "Remove", "aria-label": `Remove ${file.name}`,
       onclick: () => { files.splice(index, 1); show(); } }))));
 }
 
 const MORE_FILES_TEXT = "Drop more files here, or click to add more.";
 
-async function uploadOne(file, details) {
-  const query = new URLSearchParams({ name: file.name, ...details });
+async function sendFile(address, content) {
+  const headers = { "X-Worksheet-Token": TOKEN, "Content-Type": "application/octet-stream" };
   let response;
   try {
-    response = await fetch(`/api/files/upload?${query}`, {
-      method: "POST", body: file, headers: { "X-Worksheet-Token": TOKEN, "Content-Type": "application/octet-stream" },
-    });
+    response = await fetch(address, { method: "POST", body: content, headers });
   } catch {
-    throw new Error("The worksheet server isn't running. Start it from Claude Code with /worksheet.");
+    // The same error comes from a server that's gone and a file the browser can't read, so ask the server.
+    const running = await fetch("/api/system", { headers: { "X-Worksheet-Token": TOKEN } }).then(() => true, () => false);
+    throw new Error(running ? "your browser couldn't read it. It may have moved or changed, so choose it again."
+      : "The worksheet server isn't running. Start it from Claude Code with /worksheet.");
   }
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || "That file couldn't be added.");
   return body;
 }
 
+const uploadOne = (file, details) => sendFile(`/api/files/upload?${new URLSearchParams({ name: file.name, ...details })}`, file);
+
+// A zip goes as it is. A folder goes as one piece: a line listing its files, then the files themselves.
+function uploadPack(pack, details) {
+  const query = new URLSearchParams({ ...details, ...(pack.folder ? { folder: "1" } : {}) });
+  const content = !pack.folder ? pack
+    : new Blob([`${JSON.stringify(pack.files.map(({ path, file }) => [path, file.size]))}\n`, ...pack.files.map(({ file }) => file)]);
+  return sendFile(`/api/files/import?${query}`, content);
+}
+
+const countOf = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+// What came of a zip or folder, in a line, and the files that couldn't be used under it.
+function packResult(pack, reply) {
+  if (!reply.bundle) {
+    const parts = [`Imported ${countOf(reply.added.length, "file")}`];
+    if (reply.skipped.length) parts.push(`${reply.skipped.length} already here`);
+    if (reply.failed.length) parts.push(`${reply.failed.length} couldn't be read`);
+    return { text: `${parts.join(", ")}.`, problems: [] };
+  }
+  const figures = reply.added.reduce((sum, file) => sum + file.figures, 0);
+  const parts = [`added ${countOf(reply.added.length, "document")}${figures ? ` with ${countOf(figures, "figure")}` : ""}`];
+  if (reply.duplicates.length) parts.push(`${reply.duplicates.length} already in your library`);
+  if (reply.pictures_not_used) parts.push(`left out ${countOf(reply.pictures_not_used, "picture")} no document shows`);
+  return { text: `${pack.name}: ${parts.join(", ")}.`, problems: reply.skipped.map((file) => `${file.name}: ${file.why}`) };
+}
+
 async function submitLibraryForm(event) {
   event.preventDefault();
   const details = libraryDetails();
   $("library-error").hidden = true;
-  // A library export brings its own details, so it needs no topic here.
-  const exports = shelf.editing ? [] : shelf.chosen.filter((file) => file.name.toLowerCase().endsWith(".zip"));
-  if (exports.length && exports.length === shelf.chosen.length) {
-    $("library-dialog").close();
-    for (const file of exports) await importLibrary(file);
-    shelf.chosen = [];
-    return undefined;
-  }
-  if (!details.class_name && !details.class_number) return libraryError("Give the topic a name.");
+  const isZip = (file) => !file.folder && file.name.toLowerCase().endsWith(".zip");
+  const packs = shelf.editing ? [] : shelf.chosen.filter((file) => file.folder || isZip(file));
+  // A library export brings its own details, so only zips can go without a topic. The server asks if one needs it.
+  const onlyZips = shelf.chosen.length > 0 && !shelf.editing && shelf.chosen.every(isZip);
+  if (!details.class_name && !details.class_number && !onlyZips) return libraryError("Give the topic a name.");
   if (shelf.editing) {
     try {
       shelf.files = (await api("/api/action", { method: "POST", body: JSON.stringify({ action: "library_update", id: shelf.editing.id, details }) })).files;
@@ -2655,15 +2725,36 @@ async function submitLibraryForm(event) {
   progress.replaceChildren();
   const added = [];
   let failures = 0;
-  for (const file of exports) await importLibrary(file);
-  for (const file of shelf.chosen.filter((chosen) => !exports.includes(chosen))) {
+  let imported = "";
+  for (const pack of packs) {
+    const row = el("li", { text: `${pack.name}: unpacking and reading. A big one can take a few minutes...` });
+    progress.append(row);
+    row.scrollIntoView({ block: "nearest" });
+    try {
+      const reply = await uploadPack(pack, details);
+      const { text, problems } = packResult(pack, reply);
+      row.textContent = text;
+      if (problems.length) {
+        failures += 1;
+        row.append(el("details", {}, el("summary", { text: `${countOf(problems.length, "file")} not added` }),
+          el("ul", {}, ...problems.map((problem) => el("li", { class: "failed", text: problem })))));
+      }
+      if (reply.bundle) added.push(...reply.added.map((file) => file.id));
+      else imported = text;
+    } catch (error) {
+      failures += 1;
+      row.textContent = `${pack.name}: ${error.message}`;
+      row.className = "failed";
+    }
+  }
+  for (const file of shelf.chosen.filter((chosen) => !packs.includes(chosen))) {
     const row = el("li", { text: `${file.name}: saving and reading...` });
     progress.append(row);
     row.scrollIntoView({ block: "nearest" });
     try {
       const entry = await uploadOne(file, details);
       if (entry.duplicate) {
-        row.textContent = `${file.name}: already in this class, so skipped.`;
+        row.textContent = `${file.name}: already in your library, so skipped.`;
       } else {
         added.push(entry.id);
         row.textContent = `${file.name}: added, ${entry.pages} ${entry.unit}${entry.pages === 1 ? "" : "s"}.`;
@@ -2682,6 +2773,7 @@ async function submitLibraryForm(event) {
   if (!failures) $("library-dialog").close();
   if (added.length) toast(libraryDecided() ? "Added under Unsorted. Claude will read them and file each one, and they're searchable already."
     : "Added. Claude will index them now, and they're searchable already.");
+  else if (imported) toast(imported);
   return undefined;
 }
 
@@ -2707,24 +2799,6 @@ async function exportLibrary() {
   return undefined;
 }
 
-async function importLibrary(file) {
-  toast("Importing...");
-  try {
-    const response = await fetch("/api/files/import", {
-      method: "POST", body: file, headers: { "X-Worksheet-Token": TOKEN, "Content-Type": "application/octet-stream" },
-    });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "That couldn't be imported.");
-    const parts = [`Imported ${body.added.length} file${body.added.length === 1 ? "" : "s"}`];
-    if (body.skipped.length) parts.push(`${body.skipped.length} already here`);
-    if (body.failed.length) parts.push(`${body.failed.length} couldn't be read`);
-    toast(`${parts.join(", ")}.`);
-    await loadLibrary();
-  } catch (error) {
-    toast(error.message);
-  }
-}
-
 async function startLibrary() {
   setupTheme();
   $("library-export").addEventListener("click", exportLibrary);
@@ -2736,7 +2810,15 @@ async function startLibrary() {
   $("library-form").addEventListener("submit", submitLibraryForm);
   $("library-decide").addEventListener("change", showLibraryDetails);
   $("library-code-on").addEventListener("change", showLibraryDetails);
-  setupFilePicker("library-drop", "library-files", () => shelf.chosen, showChosenFiles);
+  setupFilePicker("library-drop", "library-files", () => shelf.chosen, showChosenFiles, true);
+  $("library-folder-pick").addEventListener("click", () => $("library-folder").click());
+  $("library-folder").addEventListener("change", () => {
+    const files = [...$("library-folder").files].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+    $("library-folder").value = "";
+    if (!files.length) return;
+    addFiles(shelf.chosen, [folderOf(files[0].path.split("/")[0], files)]);
+    showChosenFiles();
+  });
   await loadLibrary();
   if (params.get("q")) {
     const search = $("main").querySelector("[data-search]");

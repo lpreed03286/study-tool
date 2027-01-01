@@ -462,7 +462,7 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'library_read',
     description:
-      'Reads saved text from a library file, up to 40 pages at a time, without opening the file. With outline true, returns only the first line of each page. Use this rather than reading the PDF.',
+      "Reads saved text from a library file, up to 40 pages at a time, without opening the file. With outline true, returns only the first line of each page. Use this rather than reading the PDF. A page that shows pictures lists them under figures: open one with the Read tool only when what it shows matters and its caption and the text don't say it.",
     inputSchema: {
       type: 'object',
       properties: {

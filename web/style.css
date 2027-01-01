@@ -386,6 +386,8 @@ a.set-row:hover, a.set-row:focus-visible { border-color: var(--accent); }
 #library-progress, .upload-progress { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; max-height: 150px; overflow-y: auto; }
 #library-progress li, .upload-progress li { padding: 2px 0; overflow-wrap: anywhere; }
 #library-progress .failed, .upload-progress .failed { color: var(--bad); }
+#library-progress details ul { margin: 4px 0; padding-left: 18px; }
+#library-folder-box { margin: -4px 0 12px; }
 #library-error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 12px 0 0; }
 .library-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 12px; }
 .library-filters label { font-size: 13px; color: var(--muted); display: grid; gap: 2px; }
