@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 import prompts
+import source_map
 import sources
 import stats
 import written
@@ -471,6 +472,8 @@ class Engine:
             self._questions_to_whole_guide(doc_id)
         elif link:
             self.courses.link(link["id"], link["section"], link["role"], doc_id)
+        if link and link.get("section") and self.courses.exists(link["id"]):
+            self.courses.add_cited(link["id"], link["section"], built)
         if request.get("request_id"):
             self.dismiss_request(request["request_id"])
         made = [b for b in built if b["type"] == "example"]
@@ -1154,6 +1157,9 @@ class Engine:
         course = self.courses.get(course_id)
         linked: dict[str, dict] = {}
         for section in self.courses.sections(course):
+            self._mark_gone(section)
+            # Only a section Claude has mapped has gaps to show: a lesson's own sources don't name objectives.
+            section["gaps"] = source_map.gaps(section) if any(s["from"] == "map" for s in section.get("sources") or []) else []
             if section.get("lesson_doc") and self._doc_path(section["lesson_doc"]).exists():
                 linked[section["lesson_doc"]] = {"title": read_json(self._doc_path(section["lesson_doc"]), {}).get("title", "")}
             for set_id in [section.get("check_set"), *section.get("practice_sets", [])]:
@@ -1219,8 +1225,60 @@ class Engine:
             return {"courses": [self.courses.summary(c) for c in self.courses.all()]}
         return self.courses.overview(course_id)
 
+    def course_save_sources(self, args: dict) -> dict:
+        """The good entries are kept even if others fail, since a chapter's map is long and a fixed
+        one just joins the rest."""
+        course = self.courses.get(args.get("course", ""))
+        raw = [{**s, "section": str(s.get("section") or "")} for s in args.get("sections") or [] if isinstance(s, dict)]
+        if not raw:
+            raise UserError("Give the sections to save sources for.")
+        objectives = {s["section"]: self.courses.section(course, s["section"])["objectives"] for s in raw}
+        checker = sources.Checker(self.data, self.allow_local_sources)
+        checker.prefetch([s for part in raw for s in part.get("sources") or [] if isinstance(s, dict)])
+        found: dict[str, list[dict]] = {}
+        failed = []
+        for part in raw:
+            for index, source in enumerate(part.get("sources") or []):
+                try:
+                    if not isinstance(source, dict):
+                        raise sources.Refused("it has to be a source with a title and a quote")
+                    checked = checker.check(source)
+                    pages = self.library.get(checked["file_id"])["pages"] if checked["kind"] == "library" else None
+                    mapped = source_map.entry(source, checked, objectives[part["section"]], pages)
+                    found.setdefault(part["section"], []).append(mapped)
+                except (sources.Refused, source_map.MapError) as reason:
+                    title = str(source.get("title") or "") if isinstance(source, dict) else ""
+                    failed.append({"section": part["section"], "index": index, "title": title, "reason": str(reason)})
+        if found:
+            # A section is only started over once something good can take the old list's place.
+            course = self.courses.save_sources(course["id"], found, {s["section"] for s in raw if s.get("replace")})
+        mapped = {s["id"]: s for s in self.courses.sections(course)}
+        kept = [s for entries in found.values() for s in entries]
+        return {"ok": not failed, "saved": len(kept), "failed": failed,
+                "objectives_without_a_source": {i: left for i in objectives if (left := source_map.gaps(self._mark_gone(mapped[i])))},
+                "sources_not_auto_checked": [{"title": s["title"], "why": s["note"]} for s in kept
+                                             if s["status"] != sources.CONFIRMED]}
+
+    def _mark_gone(self, section: dict) -> dict:
+        """A library file can be deleted after it was mapped, and then it can't be read or cited."""
+        here: dict[str, bool] = {}
+        for source in section.get("sources") or []:
+            if source["kind"] == "library":
+                file_id = source["file_id"]
+                if file_id not in here:
+                    try:
+                        here[file_id] = bool(self.library.get(file_id))
+                    except LibraryError:
+                        here[file_id] = False
+                source["gone"] = not here[file_id]
+        return section
+
     def course_section(self, course_id: str, section_id: str) -> dict:
-        return self.courses.section_view(course_id, section_id)
+        view = self.courses.section_view(course_id, section_id)
+        section = self._mark_gone(self.courses.section(self.courses.get(course_id), section_id))
+        kept = str(self.data / "sources")
+        return {**view, "sources": [source_map.to_cite(s, kept) for s in section.get("sources") or []],
+                "objectives_without_a_source": source_map.gaps(section)}
 
     def course_placement(self, course_id: str, section_ids: list[str]) -> dict:
         course = self.courses.choose_placement(course_id, section_ids)

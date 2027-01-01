@@ -193,6 +193,8 @@ class App:
             return engine.course_save_plan(args)
         if name == "course_save_syllabus":
             return engine.course_save_syllabus(args)
+        if name == "course_save_sources":
+            return engine.course_save_sources(args)
         if name == "course_overview":
             return engine.course_overview(args.get("course") or "")
         if name == "course_section":

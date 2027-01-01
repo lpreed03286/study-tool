@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import source_map
 from storage import read_json, write_json
 
 PHASES = ("intake", "research", "planning", "syllabus", "active", "complete")
@@ -317,7 +318,8 @@ class Courses:
                 "status": previous.get("status", LOCKED), "generating": previous.get("generating"),
                 "lesson_doc": previous.get("lesson_doc"), "check_set": previous.get("check_set"),
                 "practice_sets": previous.get("practice_sets", []), "attempts": previous.get("attempts", []),
-                "mastery": previous.get("mastery"), "tested_out": previous.get("tested_out", False)}
+                "mastery": previous.get("mastery"), "tested_out": previous.get("tested_out", False),
+                "sources": previous.get("sources", [])}
 
     @staticmethod
     def sections(course: dict) -> list[dict]:
@@ -433,6 +435,33 @@ class Courses:
                 if set_id in section.get("practice_sets", []):
                     return course, section, "practice"
         return None
+
+    # --- The source map ------------------------------------------------------------
+
+    def save_sources(self, course_id: str, found: dict[str, list[dict]], replace: set[str]) -> dict:
+        """found holds entries source_map.entry has already checked, by section. Locked sections can
+        be mapped too, since a map teaches nothing by itself."""
+        with self.lock:
+            course = self.get(course_id)
+            for section_id, entries in found.items():
+                section = self.section(course, section_id)
+                try:
+                    section["sources"] = source_map.merge([] if section_id in replace else section.get("sources") or [], entries)
+                except source_map.MapError as reason:
+                    raise CourseError(f"Section {section_id}: {reason}.")
+            return self._save(course, f"sources saved for {', '.join(found)}")
+
+    def add_cited(self, course_id: str, section_id: str, blocks: list[dict]) -> None:
+        """Whatever a saved lesson cites joins its section's sources, so the check and a retry start from them."""
+        with self.lock:
+            course = self.get(course_id)
+            section = next((s for s in self.sections(course) if s["id"] == section_id), None)
+            if section is None:
+                return
+            sources = source_map.add_cited(section.get("sources") or [], blocks)
+            if sources != (section.get("sources") or []):
+                section["sources"] = sources
+                self._save(course)
 
     # --- Results -------------------------------------------------------------------
 
@@ -559,7 +588,8 @@ class Courses:
                         goal = goal[:OVERVIEW_OBJECTIVE_CHARS - 3] + "..."
                     needs = f" needs {', '.join(s['prereqs'])}" if s["prereqs"] else ""
                     score = f" {round(s['mastery']['score'] * 100)}%" if s.get("mastery") else ""
-                    lines.append(f"- {s['id']} [{s['status']}{score}] {s['title']}{needs}: {goal}")
+                    mapped = f" ({len(s['sources'])} sources)" if s.get("sources") else ""
+                    lines.append(f"- {s['id']} [{s['status']}{score}] {s['title']}{needs}: {goal}{mapped}")
         elif course["research"]["summary"]:
             lines += ["", "## Research", course["research"]["summary"][:600]]
         weak = self.weak_spots(course)

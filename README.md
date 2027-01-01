@@ -71,6 +71,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/sources.py       opens each cited page and checks its quote
     server/documents.py     study guides and equation sheets: plots, examples, drawings
     server/courses.py       courses: syllabus rules, unlocking, mastery and the overview
+    server/source_map.py    which pages teach each course section, and what each is good for
     server/course_items.py  course check items: multiple choice, numeric and short answer
     server/topics.py        topics and the areas they belong to, for grouping the home page
     server/system.py        which system this is, and the install command for anything missing
@@ -178,6 +179,11 @@ the topic with checked sources, agrees a teaching style, the kinds of checks, a 
 and pacing with you in the terminal, and saves a syllabus of chapters and sections with
 prerequisites. Then **Generate** makes one section at a time: a lesson, which is an ordinary
 study guide, and a check, which is an ordinary set.
+
+Each section keeps a list of the pages that teach it: the file and page or the web page, a
+checked quote, and what it's good for, such as a definition or an example. Claude finds them
+a chapter at a time, in your own files first, and the lesson, the check and any retry all
+start from that list. The course page shows it, with any objective that has no source yet.
 
 A section opens only once its prerequisites are mastered or tested out. The server decides
 that from your results, never from what Claude says. Multiple choice and numeric items are

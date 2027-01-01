@@ -353,6 +353,7 @@ const HELP_GROUPS = [
           "What it's for and the end goal shape the course: an exam course sticks to the exam's scope, and a project course skips theory the project doesn't need. The syllabus is planned backward from your end goal.",
           "To build a course from your own files, add them on the Library page under a topic, then pick that topic in Use my library files on.",
           "[[Generate]] on an available section makes its lesson and check. Only one section is made at a time.",
+          "[[Sources]] on a section lists the pages its lesson and check are built from, and what each page is good for. Your own files come first. It also shows objectives that have no source yet.",
           "A check counts once every item is answered or skipped. An item counts if it's right on your first try without opening the answer hint. You can keep trying after a miss, to learn it, but it stays a miss. A few nudges or method hints are fine, up to the limit in your plan.",
           "Multiple choice and numeric items are graded exactly by the program. Short answers are judged by Claude, and the page says so.",
           "For a numeric item, type only the number. The unit you should use is shown beside the box, and decimals are fine.",

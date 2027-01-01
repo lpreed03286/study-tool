@@ -58,6 +58,8 @@ Agree on four things with the student in the terminal, then save them.
 
 Call `course_save_plan`. Then call `course_save_syllabus` with the agreed chapters. Use ids like `c1` for chapters and `c1-s1` for sections. Ids are permanent, so choose them once.
 
+Then map the first chapter's sources, as step 5 describes, so the first lesson has its footing.
+
 Offer a placement quiz if the intake suggests they already know the early material. See step 6.
 
 ## 5. One section
@@ -66,9 +68,33 @@ Only one section per request, unless the student asks for more.
 
 1. Call `course_overview`, then `course_section` for the section. If its status is `locked`, stop and tell the student which prerequisites are left. The server refuses anyway.
 2. Read `prereq_performance` and `last_attempt`. If an earlier section was passed with missed objectives, revisit those briefly in this lesson.
-3. **The lesson:** write a study guide by the make-doc rules, in the plan's presentation style, covering every objective. Call `create_doc` with `kind: "study_guide"`, `course`, `section` and `course_role: "lesson"`. Add `regenerate: true` only if the student asked for a new lesson.
-4. **The check:** call `create_set` with `course`, `section`, `course_role: "check"`, a `title`, `textbook: {"name": "<course title>"}` and the problems below. Pass `request_id` here if the request names one, since this is the last thing you make. Don't add a concept-check problem, because the check is already that.
-5. Report in 2 or 3 lines: what the section covers, the item count by kind, how many are graded exactly against how many are judged by Claude, and how many sources were confirmed. Then call `open_worksheet`, unless the request came from the course page.
+3. **The sources:** `course_section` lists the section's saved `sources`, with what each page is good for, and `objectives_without_a_source`. If there are gaps, map them first, as below. Then read the listed pages instead of searching again.
+4. **The lesson:** write a study guide by the make-doc rules, in the plan's presentation style, covering every objective. Call `create_doc` with `kind: "study_guide"`, `course`, `section` and `course_role: "lesson"`. Add `regenerate: true` only if the student asked for a new lesson.
+5. **The check:** call `create_set` with `course`, `section`, `course_role: "check"`, a `title`, `textbook: {"name": "<course title>"}` and the problems below. Pass `request_id` here if the request names one, since this is the last thing you make. Don't add a concept-check problem, because the check is already that.
+6. Report in 2 or 3 lines: what the section covers, the item count by kind, how many are graded exactly against how many are judged by Claude, and how many sources were confirmed. Then call `open_worksheet`, unless the request came from the course page.
+
+### The source map
+
+Each section remembers the pages that teach it, so its lesson, check and retries all start from the same place. Map one chapter at a time: when a section has gaps, look for sources for every section of its chapter that still has them, in one pass. Mapping a locked section is fine, since it makes nothing for the student yet.
+
+1. Search the library topic first if the course has one, with `library_search` for each objective and `class` set to that topic. Read the best pages with `library_read` before choosing them. A search result alone doesn't show that a page is useful.
+2. Use the web only for what the library doesn't cover, with pages you opened in this session.
+3. Call `course_save_sources` with the chapter's sections. Two to five sources for each section is usually enough:
+
+```text
+{"course": "orbital-mechanics", "sections": [{"section": "c1-s2", "sources": [
+  {"library": "<file id>", "page": 41, "last_page": 43, "title": "Curtis, ch. 2", "quote": "<4 to 60 words copied from page 41>",
+   "uses": ["definition", "figure"], "good_for": "Defines the semi-major axis, with a labelled ellipse",
+   "objectives": ["Name the parts of an ellipse"]}]}]}
+```
+
+- **`uses`:** one or more of `definition`, `explanation`, `method`, `equation`, `example`, `figure`, `table` and `problem`.
+- **`objectives`:** copied exactly from the section, and only those the page really helps with. The server reports objectives with no source.
+- **`failed`** says what to fix. The other entries are saved already, so send only the fixed ones. `"replace": true` starts a section's list over, such as when the student adds a better book.
+
+If nothing good turns up for an objective, leave it uncovered and tell the student, instead of mapping a weak page. Whatever a lesson cites is added to its section by the server, so don't save those again.
+
+A saved source can be passed to a lesson's or an item's `sources`. Its quote only backs what it says, so copy a different quote from the page for a different claim. A source marked `gone` was deleted from the library: don't cite it, and find another.
 
 ### Check items
 
@@ -99,7 +125,7 @@ Work out every numeric answer and every correct option carefully. The server onl
 
 ## 6. Retries, placement and changes
 
-- **Retry check:** call `course_section`, read `last_attempt.missed_objectives`, and build a new check with fresh items, about two thirds on the missed objectives. Call `create_set` with `course_role: "check"`. The new set becomes the section's check, and earlier attempts are kept.
+- **Retry check:** call `course_section`, read `last_attempt.missed_objectives` and the saved `sources` for those objectives, and build a new check with fresh items, about two thirds on the missed objectives. Call `create_set` with `course_role: "check"`. The new set becomes the section's check, and earlier attempts are kept.
 - **Placement quiz:** choose early sections with `course_placement`. Every prerequisite of a chosen section has to be chosen too. Then call `create_set` with `course_role: "placement"` and one `course_items` problem per section, each with its own section id as `section`. Placement counts only when taken in exam mode, so tell the student to use Exam mode for it. Sections that pass are marked tested out.
 - **Syllabus edits:** call `course_save_syllabus` with a `change` note. Keep the id of every section that survives, even when it's renamed or moved, so its progress stays. Never reuse a removed section's id. Use `partial: true` to replace only the chapters you pass.
 - **Plan changes:** call `course_save_plan` again with the whole plan and a `change` note. It applies to sections not generated yet. Regenerate an existing lesson only if the student asks.

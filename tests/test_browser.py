@@ -2171,6 +2171,26 @@ def test_the_course_page_shows_statuses_and_generate_sends_a_request(server, hom
     assert "In progress" in first.inner_text()
 
 
+def test_a_section_shows_where_its_lesson_comes_from(server, home, course_site):
+    course = make_course(server, course_site)
+    source = {"title": "Kepler", "url": f"{course_site}/kepler", "quote": "Kepler's laws describe how planets move around the Sun",
+              "uses": ["definition", "example"], "good_for": "Says what an orbit's shape is", "objectives": ["Name the shape of an orbit"]}
+    home.goto(f"{server.url}&course={course}")
+    section = home.locator(".course-section[data-section='c1-s1']")
+    section.wait_for()
+    assert section.locator("[data-section-sources]").count() == 0, "nothing to show until there are some"
+    saved = server.tool("course_save_sources", course=course, sections=[{"section": "c1-s1", "sources": [source]}])
+    assert saved["ok"], saved
+    home.reload()
+    box = home.locator("[data-section-sources='c1-s1']")
+    box.locator("summary").click()
+    assert box.locator("summary").inner_text() == "Sources (1)"
+    text = box.inner_text()
+    assert "definition, example" in text and "Says what an orbit's shape is" in text and "No source yet" not in text
+    assert box.locator("a").get_attribute("href").startswith(f"{course_site}/kepler#:~:text=Kepler")
+    home.screenshot(path=SHOTS / f"63-course-sources-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+
+
 def test_course_check_items_take_choices_and_a_number_with_its_unit(server, home, course_site):
     course = make_course(server, course_site)
     made = server.tool("create_set", title="Orbit check", textbook={"name": "Orbital mechanics"}, problems=[COURSE_ITEMS],

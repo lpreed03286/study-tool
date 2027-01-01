@@ -2008,6 +2008,23 @@ function coursePlan(course) {
     el("div", { class: "actions" }, change));
 }
 
+// Where a section's lesson and check come from, and what each page is good for.
+function sectionSources(section) {
+  const list = section.sources || [];
+  if (!list.length) return null;
+  const box = el("details", { class: "section-sources", "data-section-sources": section.id },
+    el("summary", { text: `Sources (${list.length})` }),
+    el("ul", {}, ...list.map((source) => el("li", {},
+      source.gone ? el("span", { text: `${sourceLabel(source)} (no longer in your library)` }) : sourceLink(source),
+      el("span", { class: "muted", text: ` ${source.uses.join(", ")}` }),
+      source.good_for && el("div", { class: "muted", html: richText(source.good_for) })))));
+  if (section.gaps.length) {
+    box.append(el("div", { class: "muted", "data-gaps": "true" }, "No source yet for:",
+      el("ul", {}, ...section.gaps.map((objective) => el("li", { html: richText(objective) })))));
+  }
+  return box;
+}
+
 function sectionCard(course, section, titles, linked) {
   const lastTry = section.attempts[section.attempts.length - 1];
   const card = el("article", { class: "course-section", "data-section": section.id, "data-status": section.status },
@@ -2028,6 +2045,8 @@ function sectionCard(course, section, titles, linked) {
   }
   for (const setId of section.practice_sets) links.push(el("a", { href: setAddress(setId), text: (linked[setId] || {}).title || "Practice" }));
   if (links.length) card.append(el("div", { class: "course-links" }, ...links));
+  const cited = sectionSources(section);
+  if (cited) card.append(cited);
   if (lastTry && !lastTry.passed) {
     card.append(el("div", { class: "muted", text: `Last check: ${lastTry.correct} of ${lastTry.total}. Not mastered yet.` }));
   }
@@ -2132,6 +2151,7 @@ function sourceAddress(source) {
 
 function sourceLabel(source) {
   if (!source.page) return source.title;
+  if (source.last_page) return `${source.title}, ${source.unit && source.unit !== "page" ? `${source.unit}s` : "pp."} ${source.page} to ${source.last_page}`;
   return source.unit && source.unit !== "page" ? `${source.title}, ${source.unit} ${source.page}` : `${source.title}, p. ${source.page}`;
 }
 

@@ -385,8 +385,49 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: 'course_save_sources',
+    description:
+      "Saves which pages teach each course section and what each page is good for, so its lesson, check and retries don't search again. Each quote is checked. Good entries are kept even if others fail, and new ones join the section's list. See the make-course skill.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        course: COURSE_ID,
+        sections: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              section: { type: 'string', description: 'The section id' },
+              replace: { type: 'boolean', description: "Start this section's list over instead of adding to it" },
+              sources: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    ...SOURCES.items.properties,
+                    last_page: { type: 'number', description: 'If the useful part runs past page: its last page' },
+                    uses: {
+                      type: 'array',
+                      items: { type: 'string', enum: ['definition', 'explanation', 'method', 'equation', 'example', 'figure', 'table', 'problem'] },
+                    },
+                    good_for: { type: 'string', description: 'A few words on what the page is useful for here' },
+                    objectives: { type: 'array', items: { type: 'string' }, description: "The section's objectives it helps with, copied exactly" },
+                  },
+                  required: ['title', 'quote', 'uses', 'good_for'],
+                },
+              },
+            },
+            required: ['section', 'sources'],
+          },
+        },
+      },
+      required: ['course', 'sections'],
+    },
+  },
+  {
     name: 'course_section',
-    description: "One section's record, its assessment kinds, and how the student did on its prerequisites. Read it before writing that section's lesson or check.",
+    description:
+      "One section's record, its assessment kinds, its saved sources, and how the student did on its prerequisites. Read it before writing that section's lesson or check.",
     inputSchema: { type: 'object', properties: { course: COURSE_ID, section: { type: 'string' } }, required: ['course', 'section'] },
   },
   {

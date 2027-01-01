@@ -703,5 +703,5 @@ def test_the_make_course_skill_example_builds_and_verifies():
     assert [s["check"]["kind"] for s in plan["steps"]] == ["multiple_choice", "numeric", "discussion"]
     assert "exact" in verify_plan(plan)
     for name in ("course_overview", "course_create", "course_save_research", "course_save_plan", "course_save_syllabus",
-                 "course_section", "course_placement"):
+                 "course_save_sources", "course_section", "course_placement"):
         assert name in text, name
