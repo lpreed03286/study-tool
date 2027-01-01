@@ -377,6 +377,19 @@ const HELP_GROUPS = [
     title: "Good to know",
     sections: [
       {
+        id: "test-space", title: "Trying things out",
+        what: "The test space is a second, separate copy of the whole program's data: its own library, worksheets, guides, courses and statistics. Use it to try a feature without filling up your own.",
+        example: "On the dashboard press [[Test space]], choose a topic under Copy a topic from my library, make a quiz from it, and answer it badly on purpose. Your own statistics stay as they were.",
+        how: [
+          "A yellow bar across the top shows you're in it, on every page. [[Back to my own]] takes you out.",
+          "Copied files are real copies, so changing or deleting one there leaves yours alone.",
+          "[[Empty it]] deletes everything in the test space and nothing else.",
+          "In the terminal, say it's for the test space, for example: make a 5-question quiz on fasteners in my test space.",
+          "Questions Claude writes or grades there use your Claude usage like any others.",
+          "It's kept on this computer, in a folder beside your own data.",
+        ],
+      },
+      {
         id: "privacy", title: "Privacy",
         what: "The program can only be reached from this computer, and nothing is published or hosted. Your files, progress and documents stay on this machine.",
         example: "Other devices on your network can't open the page, even with the address.",

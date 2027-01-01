@@ -420,6 +420,22 @@ class Library:
 
     # --- Moving files between libraries ---------------------------------------
 
+    def copy_from(self, other: Library, label: str) -> int:
+        """Copies another library's files on one topic. Each copy gets an id of its own, so the two can't be confused."""
+        copied = 0
+        with self.lock:
+            here = {entry["sha256"] for entry in self.all() if class_label(entry) == label}
+            for entry in other.all():
+                if class_label(entry) != label or entry["sha256"] in here:
+                    continue
+                file_id = uuid.uuid4().hex[:12]
+                shutil.copytree(other._folder(entry["id"]), self._folder(file_id))
+                self._save({**{key: value for key, value in entry.items() if key != "replaces"}, "id": file_id})
+                copied += 1
+            if copied:
+                self._write_overview(label)
+        return copied
+
     def export(self, file_ids: list[str]) -> str:
         """A zip of these files and their saved text and index. Returns its one-time name."""
         entries = [self.get(file_id) for file_id in file_ids]

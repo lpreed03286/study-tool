@@ -316,6 +316,7 @@ table.score td:last-child, table.score th:last-child { text-align: right; }
 :root:not([data-page="worksheet"]) #home-link,
 :root[data-page="worksheet"] #page-tabs,
 :root:is([data-page="worksheet"], [data-page="doc"]) #update-plugin,
+:root:not([data-page="home"]) #open-test,
 :root[data-page="worksheet"] :is(#new-set, #library-add, #doc-print) { display: none !important; }
 .button-link { font-size: 15px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 .button-link:hover { border-color: var(--accent); }
@@ -529,6 +530,10 @@ kbd { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radi
 
 textarea { width: 100%; min-height: 110px; }
 
+#test-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; padding: 6px 16px; font-size: 14px; background: var(--warn-bg); color: var(--warn); }
+#test-banner[hidden] { display: none; }
+#test-banner :is(select, button, a) { font-size: 13px; padding: 3px 10px; }
+@media print { #test-banner { display: none; } }
 #restart-note { padding: 8px 16px; text-align: center; font-size: 14px; background: var(--soft); border-bottom: 1px solid var(--line); }
 #restart-note[hidden] { display: none; }
 

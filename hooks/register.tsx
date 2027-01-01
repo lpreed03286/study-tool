@@ -790,6 +790,17 @@ function toolArguments(e: Record<string, unknown>): Record<string, unknown> {
   return rest
 }
 
+// Every tool can work in the test space, a separate library for trying things out.
+const SPACE = {
+  type: 'string',
+  enum: ['real', 'test'],
+  description: 'Only when a request or the student says it is for the test space: "test". It has its own library, worksheets and statistics.',
+}
+for (const tool of TOOLS) {
+  const schema = tool.inputSchema as { properties?: Record<string, unknown> }
+  schema.properties = { ...schema.properties, space: SPACE }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({

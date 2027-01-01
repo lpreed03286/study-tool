@@ -3480,8 +3480,45 @@ async function updatePlugin() {
   }
 }
 
+// The test space has a key of its own, so every link and request made with it stays there.
+async function showSpace() {
+  const space = await api("/api/space");
+  const other = `?${new URLSearchParams({ token: space.token })}`;
+  $("open-test").hidden = space.test || !space.token;
+  $("open-test").href = other;
+  $("test-banner").hidden = !space.test;
+  if (!space.test) return;
+  $("leave-test").href = other;
+  $("test-topic").replaceChildren(el("option", { value: "", text: "Copy a topic from my library" }),
+    ...space.topics.map((topic) => el("option", { value: topic.name, text: `${topic.name} (${countOf(topic.files, "file")})` })));
+  $("test-topic").addEventListener("change", async (event) => {
+    const topic = event.target.value;
+    if (!topic) return;
+    event.target.disabled = true;
+    try {
+      const { copied } = await act({ action: "test_copy", topic });
+      toast(copied ? `Copied ${countOf(copied, "file")} on ${topic} here. The originals didn't change.` : `Everything on ${topic} is here already.`);
+      if (copied && LIBRARY_PAGE) await loadLibrary();
+    } catch (error) {
+      toast(error.message);
+    }
+    event.target.value = "";
+    event.target.disabled = false;
+  });
+  $("test-empty").addEventListener("click", async () => {
+    if (!confirm("Delete everything in the test space? Your real library, worksheets and statistics aren't touched.")) return;
+    try {
+      await act({ action: "test_empty" });
+      location.assign(homeAddress());
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
 async function start() {
   sayUpdated();
+  showSpace().catch((error) => toast(error.message));
   $("update-plugin").addEventListener("click", updatePlugin);
   if (!HELP_PAGE && !DOC_ID && !state.setId) showSystemNotice();
   try {

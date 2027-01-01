@@ -74,6 +74,7 @@ The program starts with an empty library. Nothing of anyone else's comes with it
     server/courses.py       courses: syllabus rules, unlocking, mastery and the overview
     server/source_map.py    which pages teach each course section, and what each is good for
     server/course_items.py  quiz and course check items, each kind with its own answer key
+    server/spaces.py        the test space: a second data folder for trying things out
     server/gdt.py           GD&T symbols, feature control frames and part drawings, checked
     server/topics.py        topics and the areas they belong to, for grouping the home page
     server/system.py        which system this is, and the install command for anything missing
@@ -120,6 +121,13 @@ to PDF with LibreOffice, without speaker notes, so they have real page numbers. 
 Scans and handwriting can't be read by those tools, so Claude reads those pages once and saves what it
 sees. Each topic gets an overview in `library/classes/`, which Claude reads first, so later work reads only
 the pages it needs. Files live in `library/files/`.
+
+## The test space
+
+**Test space** on the dashboard opens a second, separate library, set of worksheets and statistics, for
+trying a feature without touching your own. It can copy a topic from your library, and **Empty it** clears
+it. Its data is in a folder beside your own, with `-test` at the end of its name. Claude's tools take
+`space: "test"` to work there, and a call that forgets is sent to the space that holds the ids it names.
 
 ## Help
 

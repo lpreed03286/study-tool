@@ -51,6 +51,12 @@
 <body>
   <div id="boot-error" role="alert" hidden></div>
   <div id="restart-note" role="status" hidden>An update is installed. Restart Claude Code to finish it, then reload this page. Until then, this page keeps working as before.</div>
+  <div id="test-banner" role="status" hidden>
+    <span><strong>Test space.</strong> Nothing here touches your real library, worksheets or statistics.</span>
+    <select id="test-topic" aria-label="Copy a topic from your library"></select>
+    <button id="test-empty" type="button">Empty it</button>
+    <a id="leave-test" class="button-link" href="?">Back to my own</a>
+  </div>
   <noscript><div id="noscript-error">This page needs JavaScript, and it's blocked for 127.0.0.1. In uBlock Origin, open its panel on this page and turn off the JavaScript blocking switch, then reload.</div></noscript>
   <header id="top">
     <div id="title-row">
@@ -68,6 +74,7 @@
       <h1 id="home-title">Dashboard</h1>
       <div class="bar-right">
         <button id="new-set" type="button" class="primary">New</button>
+        <a id="open-test" class="button-link" href="?" title="Try things out without touching your library or statistics" hidden>Test space</a>
         <button id="update-plugin" type="button" title="Check for a newer version and install it">Update</button>
         <button id="library-index-all" type="button" hidden>Index all</button>
         <button id="library-export" type="button">Export</button>

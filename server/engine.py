@@ -377,6 +377,13 @@ class Engine:
             done.append({**problem, "items": items} if problem.get("items") else problem)
         return done, refused
 
+    def holds(self, item_id: str) -> bool:
+        """Whether this is the id of something here: a worksheet, document, course, library file or open request."""
+        if not re.fullmatch(r"[a-z0-9-]+", item_id):
+            return False
+        return (any((self.data / folder / f"{item_id}.json").is_file() for folder in ("sets", "docs", "courses"))
+                or (self.data / "library" / "files" / item_id).is_dir() or any(r["id"] == item_id for r in self._load_requests()))
+
     def _new_id(self, title: str, path_for: Callable[[str], Path]) -> str:
         stem = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "worksheet"
         candidate, count = stem, 1

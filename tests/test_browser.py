@@ -2745,3 +2745,33 @@ def test_an_update_under_a_running_server_asks_for_a_restart_and_breaks_nothing(
         tab.close()
     finally:
         process.kill()
+
+
+def test_the_test_space_is_apart_from_the_real_one(server, home):
+    stamp = time.time_ns()
+    sent = server.post("/api/files/upload?" + urllib.parse.urlencode({"name": f"n{stamp}.txt", "class_name": f"Bolts {stamp}"}), f"Bolts hold flanges, {stamp}.")
+    assert sent["id"]
+    assert home.locator("#test-banner").is_hidden()
+    rows = home.locator(".set-row").count()
+    home.locator("#open-test").click()
+    home.locator("#test-banner", has_text="Nothing here touches").wait_for()
+    assert home.locator("#open-test").is_hidden() and home.locator(".set-row").count() == 0
+    home.locator("#page-tabs a[data-tab='library']").click()
+    home.locator("#test-banner").wait_for()
+    home.locator("#test-topic option", has_text=f"Bolts {stamp} (1 file)").wait_for(state="attached")
+    home.locator("#test-topic").select_option(f"Bolts {stamp}")
+    home.locator(".library-row", has_text=f"n{stamp}.txt").wait_for()
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    home.screenshot(path=SHOTS / "test-space.png")
+    home.once("dialog", lambda d: d.accept())
+    home.locator("#test-empty").click()
+    home.wait_for_url(lambda url: "library" not in url)
+    home.locator("#page-tabs a[data-tab='library']").click()
+    home.locator("#leave-test").wait_for()
+    assert home.locator(".library-row").count() == 0
+    home.locator("#leave-test").click()
+    home.locator("#open-test").wait_for()
+    assert home.locator("#test-banner").is_hidden() and home.locator(".set-row").count() == rows
+    home.screenshot(path=SHOTS / "test-space-off.png")
+    home.locator("#page-tabs a[data-tab='library']").click()
+    home.locator(".library-row", has_text=f"n{stamp}.txt").wait_for()
