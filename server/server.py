@@ -40,8 +40,17 @@ import system  # noqa: E402
 import updates  # noqa: E402
 
 WEB = HERE.parent / "web"
+# Read once, so an update that arrives while this server runs can't pair a newer page with this older code.
+WEB_FILES = {path.relative_to(WEB).as_posix(): path.read_bytes() for path in WEB.rglob("*") if path.is_file()}
+PLUGIN_FILE = HERE.parent / ".claude-plugin" / "plugin.json"
+STARTED_WITH = read_json(PLUGIN_FILE, {}).get("version")
 MAX_BODY = 2_000_000
 MAX_CLIENT_LOG = 256_000
+
+
+def update_waiting() -> bool:
+    """True when the program on disk is another version than the one running."""
+    return read_json(PLUGIN_FILE, {}).get("version", STARTED_WITH) != STARTED_WITH
 
 
 class Worker:
@@ -331,7 +340,7 @@ def make_handler(app: App):
             self._static(urlparse(self.path).path)
 
         def _json(self, value, status: int = 200) -> None:
-            self._send(status, json.dumps(value).encode(), "application/json")
+            self._send(status, json.dumps(value).encode(), "application/json", {"X-Worksheet-Restart": "1"} if update_waiting() else None)
 
         def _trusted_origin(self) -> bool:
             """Only this page may call the API, and DNS rebinding can't reach it."""
@@ -474,11 +483,9 @@ def make_handler(app: App):
 
         def _static(self, path: str) -> None:
             relative = "index.html" if path == "/" else path.lstrip("/")
-            target = (WEB / relative).resolve()
-            if not target.is_relative_to(WEB.resolve()) or not target.is_file():
+            if relative not in WEB_FILES:
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
-            kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            self._send(HTTPStatus.OK, target.read_bytes(), kind)
+            self._send(HTTPStatus.OK, WEB_FILES[relative], mimetypes.guess_type(relative)[0] or "application/octet-stream")
 
         def _api_get(self, url) -> None:
             query = {k: v[0] for k, v in parse_qs(url.query).items()}

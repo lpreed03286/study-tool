@@ -2719,3 +2719,29 @@ def test_a_lesson_shows_a_drawing_and_a_figure_from_the_library(server, library_
     assert tab.locator(".gdt-drawing svg").count() >= 1 and tab.locator("p svg.gdt").count() >= 1
     tab.screenshot(path=SHOTS / "gdt-lesson.png", full_page=True)
     assert tab.errors == []
+
+
+def test_an_update_under_a_running_server_asks_for_a_restart_and_breaks_nothing(browser, tmp_path):
+    import shutil
+    program = tmp_path / "program"
+    shutil.copytree(ROOT, program, ignore=shutil.ignore_patterns(".git", "tests", "__pycache__"))
+    process = subprocess.Popen([sys.executable, "-B", str(program / "server/server.py"), "--data", str(tmp_path / "data"), "--no-parent-watch"],
+                               stdout=subprocess.PIPE, stderr=sys.stderr, text=True)
+    try:
+        url = json.loads(process.stdout.readline())["url"]
+        tab = browser.new_page()
+        errors = []
+        tab.on("pageerror", lambda e: errors.append(str(e)))
+        tab.goto(url)
+        tab.locator("#new-set").wait_for()
+        assert tab.locator("#restart-note").is_hidden()
+        plugin = program / ".claude-plugin/plugin.json"
+        plugin.write_text(json.dumps({**json.loads(plugin.read_text()), "version": "99.0.0"}))
+        (program / "web/app.js").write_text("throw new Error('the newer page')")
+        tab.reload()
+        tab.locator("#restart-note", has_text="Restart Claude Code").wait_for()
+        tab.locator("#new-set").wait_for()
+        assert errors == [], "the page that goes with the running server is still served"
+        tab.close()
+    finally:
+        process.kill()

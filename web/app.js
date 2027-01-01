@@ -68,6 +68,7 @@ async function api(path, options = {}) {
   } catch {
     throw new Error("The worksheet server isn't running. Start it from Claude Code with /worksheet. Your progress is saved.");
   }
+  $("restart-note").hidden = !response.headers.get("X-Worksheet-Restart");
   if (response.status === 403) {
     throw new Error("This tab isn't connected to the worksheet server. Open the page again from Claude Code with /worksheet.");
   }

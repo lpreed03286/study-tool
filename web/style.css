@@ -529,6 +529,9 @@ kbd { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radi
 
 textarea { width: 100%; min-height: 110px; }
 
+#restart-note { padding: 8px 16px; text-align: center; font-size: 14px; background: var(--soft); border-bottom: 1px solid var(--line); }
+#restart-note[hidden] { display: none; }
+
 /* GD&T symbols and frames sit in a sentence like a word. */
 svg.gdt { vertical-align: middle; overflow: visible; margin: 0 1px; max-width: 100%; }
 .gdt-drawing svg { display: block; width: 100%; height: auto; }
