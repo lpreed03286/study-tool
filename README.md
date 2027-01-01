@@ -122,6 +122,10 @@ Scans and handwriting can't be read by those tools, so Claude reads those pages 
 sees. Each topic gets an overview in `library/classes/`, which Claude reads first, so later work reads only
 the pages it needs. Files live in `library/files/`.
 
+A text copy (Markdown or plain text) can keep the PDF it was made from: **Add original PDF** on its row, or
+add the PDF as usual and it's matched by name and page count. Sources then get a **PDF** link that opens it
+at the cited page. Claude only ever reads the text.
+
 ## The test space
 
 **Test space** on the dashboard opens a second, separate library, set of worksheets and statistics, for

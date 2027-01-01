@@ -34,6 +34,7 @@ ALLOWED = {".pdf", *OFFICE, *IMAGES, *TEXT}
 MAX_FILE_BYTES = 200_000_000
 MAX_IMPORT_BYTES = 8_000_000_000
 MAX_IMPORT_PAGES = 200_000
+ORIGINAL_PDF = "source.pdf"  # The PDF a text file was made from, beside it for the student to open.
 EXPORT_FORMAT = 1
 EXPORT_MANIFEST = "library-export.json"
 MIN_PAGE_WORDS = 12  # A page with a picture and fewer words than this is probably a scan.
@@ -160,6 +161,42 @@ class Library:
         view = folder / "view.pdf"
         return view if view.exists() else folder / f"original{entry['ext']}"
 
+    # --- The PDF a text copy came from ---------------------------------------
+
+    def originals(self) -> list[str]:
+        """The files with their original PDF beside them, replaced ones too, since old work still cites those."""
+        return [path.parent.name for folder in ("files", "replaced") for path in (self.root / folder).glob(f"*/{ORIGINAL_PDF}")]
+
+    def original_path(self, file_id: str) -> Path | None:
+        try:
+            places = (self._folder(file_id), self._set_aside(file_id))
+        except LibraryError:
+            return None
+        return next((place / ORIGINAL_PDF for place in places if (place / ORIGINAL_PDF).is_file()), None)
+
+    def attach_original(self, source: Path, file_id: str, name: str) -> dict:
+        """Keeps a PDF beside the text copy Claude reads. source is moved in, and Claude never reads it."""
+        entry = self.get(file_id)
+        if entry["ext"] not in TEXT:
+            raise LibraryError(f"{entry['name']} isn't a text copy, so it opens as it is.")
+        if Path(name).suffix.lower() != ".pdf":
+            raise LibraryError("Choose a PDF.")
+        pages = len(_pdf_pages(source))
+        shutil.move(str(source), self._folder(file_id) / ORIGINAL_PDF)
+        return {**entry, "attached": True, "original_pages": pages, "pages_differ": entry["unit"] == "page" and pages != entry["pages"]}
+
+    def remove_original(self, file_id: str) -> None:
+        (self._folder(file_id) / ORIGINAL_PDF).unlink(missing_ok=True)
+
+    def _text_copy(self, source: Path, name: str, details: dict) -> dict | None:
+        """The text file here that a PDF is the original of, if its name says so and its pages agree."""
+        label = class_label(details)
+        found = [entry for entry in self.all() if entry["ext"] in TEXT and label in (class_label(entry), UNSORTED)
+                 and any(versions.same_document(name, known) for known in {entry["name"], entry.get("uploaded_as") or entry["name"]})]
+        if len(found) != 1 or (found[0]["unit"] == "page" and len(_pdf_pages(source)) != found[0]["pages"]):
+            return None
+        return found[0]
+
     # --- Adding --------------------------------------------------------------
 
     @staticmethod
@@ -192,6 +229,9 @@ class Library:
                     if not self._says_more(source, ext, entry, bundle, at):
                         return {**entry, "duplicate": True}
                     old = [entry]
+            copy = self._text_copy(source, name, clean) if ext == ".pdf" else None
+            if copy:
+                return self.attach_original(source, copy["id"], name)
             old = old or self._older_versions(name, clean, folder_in, batch)
         if old and class_label(clean) == UNSORTED:
             clean = {key: old[0][key] for key in DETAILS}  # It goes where the one it replaces was filed.
@@ -279,6 +319,9 @@ class Library:
             entry["replaces"] = list(entry.get("replaces") or [])
             for gone in old:
                 entry["replaces"] += [*(gone.get("replaces") or []), {"id": gone["id"], "name": gone["name"], "at": time.time()}]
+                kept = self._folder(gone["id"]) / ORIGINAL_PDF
+                if kept.is_file() and entry["ext"] in TEXT and versions.same_document(f"{Path(gone['name']).stem}.pdf", entry["name"]):
+                    shutil.copyfile(kept, self._folder(entry["id"]) / ORIGINAL_PDF)
                 self._set_aside(gone["id"]).parent.mkdir(exist_ok=True)
                 self._folder(gone["id"]).rename(self._set_aside(gone["id"]))
             self._save(entry)
@@ -359,8 +402,9 @@ class Library:
         if sum(bundle.sizes.values()) > MAX_IMPORT_BYTES:
             raise LibraryError("That's too large to unpack.")
         self.root.mkdir(parents=True, exist_ok=True)
-        added, duplicates, skipped, replaced, unused, batch = [], [], [], [], 0, uuid.uuid4().hex[:12]
-        kinds = {name: Path(name).suffix.lower() for name in sorted(bundle.sizes)}
+        added, duplicates, skipped, replaced, originals, unused, batch = [], [], [], [], [], 0, uuid.uuid4().hex[:12]
+        # Text first, so a PDF that comes with its text copy finds it here.
+        kinds = {name: Path(name).suffix.lower() for name in sorted(bundle.sizes, key=lambda n: (Path(n).suffix.lower() not in TEXT, n))}
         pictures = {name for name, ext in kinds.items() if ext in IMAGES}
         shown: set[str] = set()
 
@@ -381,6 +425,8 @@ class Library:
                 entry = self.add(Path(temporary), base, details, bundle, name, batch)
                 if entry.get("duplicate"):
                     duplicates.append(base)
+                elif entry.get("attached"):
+                    originals.append(base)
                 else:
                     replaced.extend({"name": gone, "by": base} for gone in entry.get("replaced") or [])
                     added.append({key: entry.get(key, 0) for key in ("id", "name", "pages", "unit", "figures")})
@@ -400,7 +446,7 @@ class Library:
                 unused += 1  # In a document's picture folder, but the document never shows it.
             else:
                 take(name)
-        return {"bundle": True, "added": added, "duplicates": duplicates, "skipped": skipped, "replaced": replaced, "pictures_not_used": unused}
+        return {"bundle": True, "added": added, "duplicates": duplicates, "skipped": skipped, "replaced": replaced, "originals": originals, "pictures_not_used": unused}
 
     def add_packed(self, path: Path, details: dict, folder: bool) -> dict:
         """What the page sent: a folder, a library export, or any other zip."""
@@ -531,6 +577,8 @@ class Library:
                 wanted = {original: f"original{entry['ext']}"}
                 if entry["ext"] in OFFICE and f"{prefix}view.pdf" in sizes:
                     wanted[f"{prefix}view.pdf"] = "view.pdf"
+                if entry["ext"] in TEXT and sizes.get(f"{prefix}{ORIGINAL_PDF}", MAX_FILE_BYTES + 1) <= MAX_FILE_BYTES:
+                    wanted[f"{prefix}{ORIGINAL_PDF}"] = ORIGINAL_PDF
                 for name in sizes:
                     match = re.fullmatch(re.escape(prefix) + r"pages/(\d{5})(\.desc)?\.txt", name)
                     if match and 1 <= int(match.group(1)) <= entry["pages"]:

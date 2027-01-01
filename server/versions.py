@@ -36,6 +36,17 @@ def designation(text: str) -> dict | None:
     return None
 
 
+def same_document(pdf: str, text: str) -> bool:
+    """Whether a PDF and a text file are the same document by name: one standard in one edition, or one file name."""
+    pdf, text = Path(pdf).stem, Path(text).stem
+    a, b = designation(pdf), designation(text)
+    if a and b:
+        mine, theirs = _words(a["rest"]), _words(b["rest"])
+        return (a["key"], a["edition"]) == (b["key"], b["edition"]) and (not mine or not theirs or len(mine & theirs) * 2 >= len(mine | theirs))
+    plain = [re.sub(r"[\W_]+", " ", name.lower()).strip() for name in (pdf, text)]
+    return not a and not b and plain[0] == plain[1] and re.sub(r"[\W\d_]+", "", plain[0]) not in VAGUE
+
+
 def compare(new: str, old: str) -> str:
     """How the file named new relates to the one named old: newer, older, same, or "" for unrelated."""
     new, old = Path(new), Path(old)

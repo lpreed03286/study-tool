@@ -279,6 +279,7 @@ const HELP_GROUPS = [
         example: "A definition shows Source: Your Chapter 11 slides, p. 5. Click it to open that page, then compare it with the quote in the Sources list at the end.",
         how: [
           `The quote tells you what to look for. If the page doesn't jump to it, use ${MOD}+F.`,
+          "A small PDF link beside a source opens the original PDF, at the same page when the text copy marks its pages. The quote is highlighted only in the text copy.",
           "A confirmed quote shows the source says that passage, not that Claude's explanation of it is right.",
           "(not auto-checked) means a site blocked the check, or the page is a picture. Open it and check it yourself.",
           "Claude's own explanation, no source marks an analogy or explanation that's Claude's rather than a source's.",
@@ -304,6 +305,7 @@ const HELP_GROUPS = [
           "If that replaced something you wanted, press [[Bring back]] under the new file within 30 days.",
           "A guide, worksheet or course that cites a replaced file says it's outdated. [[Update to the new version]] moves every quote that's still there, which uses no Claude, and asks Claude only about the ones that changed.",
           "Your original files aren't changed. The library keeps its own copy, stored in a hidden folder in your home folder, so back it up with [[Export]] if it matters.",
+          "If you added a Markdown or text copy of a PDF, press [[Add original PDF]] to keep the PDF with it. Adding the PDF the normal way does the same when its name and page count match the copy. Claude still reads only the text, so this uses no extra Claude usage.",
           "PowerPoint speaker notes aren't included.",
         ],
       },

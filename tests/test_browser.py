@@ -2775,3 +2775,44 @@ def test_the_test_space_is_apart_from_the_real_one(server, home):
     home.screenshot(path=SHOTS / "test-space-off.png")
     home.locator("#page-tabs a[data-tab='library']").click()
     home.locator(".library-row", has_text=f"n{stamp}.txt").wait_for()
+
+
+def test_a_source_in_a_text_copy_also_opens_the_original_pdf_at_its_page(server, home, tmp_path):
+    from programs import find
+    if not find("pdftotext"):
+        pytest.skip("pdftotext isn't installed")
+    stamp = time.time_ns()
+    text = f"<!-- PDF page 1 -->\n\nA cover page for copy {stamp}.\n\n<!-- PDF page 2 -->\n\nThe flange carries the full bending load here."
+    query = urllib.parse.urlencode({"name": f"Flange {stamp}.md", "class_name": f"Flanges {stamp}"})
+    request = urllib.request.Request(f"http://127.0.0.1:{server.port}/api/files/upload?{query}", data=text.encode(), headers={"X-Worksheet-Token": server.token})
+    with urllib.request.urlopen(request) as reply:
+        made = json.load(reply)
+    assert made["unit"] == "page" and made["pages"] == 2
+    server.tool("create_doc", kind="study_guide", title=f"Flange guide {stamp}", blocks=[
+        {"type": "text", "text": "The flange takes bending.", "sources": [{"title": "Flange notes", "library": made["id"], "page": 2, "quote": "The flange carries the full bending load"}]}])
+    guide = next(d for d in api_get(server, "/api/library")["docs"] if d["title"] == f"Flange guide {stamp}")
+    home.goto(f"{server.url}&doc={guide['id']}")
+    home.locator(".sources-row .source-link").wait_for()
+    assert home.locator(".original-link").count() == 0, "no PDF yet"
+
+    home.goto(f"{server.url}&library=1")
+    row = home.locator(f"[data-library-file='{made['id']}']")
+    small_pdf(tmp_path / "scan.pdf", "Cover")
+    with home.expect_file_chooser() as chooser:
+        row.locator("[data-action='library-original']").click()
+    chooser.value.set_files(tmp_path / "scan.pdf")
+    home.locator("#toast", has_text="it has 1 page and the text copy has 2").wait_for()
+    row.locator(".original-link").wait_for()
+    assert row.locator("[data-action='library-original']").inner_text() == "Remove original PDF"
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    row.screenshot(path=SHOTS / "original-row.png")
+
+    home.goto(f"{server.url}&doc={guide['id']}")
+    link = home.locator(".sources-row .original-link")
+    link.wait_for()
+    assert link.get_attribute("href").endswith("#page=2") and ":~:text=" in home.locator(".sources-row .source-link").get_attribute("href")
+    with urllib.request.urlopen(f"{server.url.split('/?')[0]}{link.get_attribute('href').split('#')[0]}") as reply:
+        assert reply.headers["Content-Type"] == "application/pdf" and reply.read() == (tmp_path / "scan.pdf").read_bytes()
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(f"{server.url.split('/?')[0]}/original/{made['id']}?token=wrong")
+    home.screenshot(path=SHOTS / "original-doc.png")

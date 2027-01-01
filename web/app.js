@@ -2345,7 +2345,30 @@ function sourceTip(source) {
   return `\u201c${source.quote}\u201d\n${status}`;
 }
 
+// Library files whose original PDF is kept beside the text copy, filled once when a page opens.
+const withOriginal = new Set();
+const originalAddress = (id, page) => `/original/${id}?${new URLSearchParams({ token: TOKEN })}${page ? `#page=${page}` : ""}`;
+
+async function loadOriginals() {
+  try {
+    (await api("/api/files/originals")).files.forEach((id) => withOriginal.add(id));
+  } catch { /* the links to the text copies still work */ }
+}
+
+// A text copy's page numbers are its PDF's, so the PDF opens where the quote is. Parts aren't pages.
+function originalLink(id, page, unit) {
+  const at = (unit || "page") === "page" ? page : 0;
+  return el("a", { class: "original-link", href: originalAddress(id, at), target: "_blank", rel: "noopener noreferrer",
+    title: at ? `Open the original PDF at page ${at}` : "Open the original PDF", text: "PDF" });
+}
+
 function sourceLink(source, number) {
+  const link = sourceTextLink(source, number);
+  if (source.kind !== "library" || !withOriginal.has(source.file_id)) return link;
+  return el("span", { class: "source-pair" }, link, " ", originalLink(source.file_id, source.page, source.unit));
+}
+
+function sourceTextLink(source, number) {
   const unchecked = source.status !== "confirmed";
   const link = el("a", { class: `source-link${unchecked ? " unchecked" : ""}`, href: sourceAddress(source), target: "_blank",
     rel: "noopener noreferrer", title: sourceTip(source), "data-source-status": source.status });
@@ -2622,6 +2645,10 @@ function libraryRow(file, hits) {
     el("button", { type: "button", text: "Edit details", "data-action": "library-edit", onclick: () => openLibraryDialog(file) }),
     el("button", { type: "button", text: "Delete", "data-action": "library-delete", onclick: () => deleteLibraryFile(file) }),
   ];
+  if (/^\.(md|txt)$/.test(file.ext)) {
+    actions.push(el("button", { type: "button", text: file.original ? "Remove original PDF" : "Add original PDF", "data-action": "library-original",
+      onclick: () => (file.original ? libraryAct({ action: "library_remove_original", id: file.id }) : chooseOriginal(file)) }));
+  }
   if (needsIndex(file)) {
     actions.unshift(el("button", { type: "button", text: file.indexed ? "Finish indexing" : "Ask Claude to index", "data-action": "library-index",
       onclick: () => libraryAct({ action: "library_index", files: [file.id] }) }));
@@ -2630,6 +2657,7 @@ function libraryRow(file, hits) {
     el("div", { class: "top" },
       el("div", {},
         el("a", { class: "name", href: fileAddress(file), target: "_blank", rel: "noopener noreferrer", text: file.name }),
+        file.original && originalLink(file.id, 0),
         el("div", {}, ...[file.class, file.subject, file.doc_type].filter(Boolean).map((text) => el("span", { class: "chip", text })))),
       el("div", { class: "muted", text: details })),
     el("div", { class: `state${status.stopped ? " stopped" : ""}`, text: status.text }),
@@ -2639,6 +2667,7 @@ function libraryRow(file, hits) {
       el("button", { type: "button", text: "Bring back", "data-action": "library-undo", onclick: () => libraryAct({ action: "library_undo", id: file.id }) })),
     ...hits.slice(0, 5).map((hit) => el("div", { class: "library-hit" },
       el("a", { href: fileAddress(file, hit.page), target: "_blank", rel: "noopener noreferrer", text: `${hit.unit} ${hit.page}` }),
+      file.original && " ", file.original && originalLink(file.id, hit.page, hit.unit),
       document.createTextNode(`: ${hit.snippet}`))),
     hits.length > 5 && el("div", { class: "library-hit", text: `and ${hits.length - 5} more` }),
     el("div", { class: "actions" }, ...actions));
@@ -2690,6 +2719,25 @@ async function libraryAct(body) {
   } catch (error) {
     toast(error.message);
   }
+}
+
+// The PDF a text copy was made from. Claude keeps reading the text, so this costs nothing.
+function chooseOriginal(file) {
+  const input = el("input", { type: "file", accept: ".pdf,application/pdf" });
+  input.addEventListener("change", async () => {
+    const [pdf] = input.files;
+    if (!pdf) return;
+    toast(`Adding ${pdf.name}...`);
+    try {
+      const reply = await sendFile(`/api/files/upload?${new URLSearchParams({ name: pdf.name, original_of: file.id })}`, pdf);
+      await loadLibrary();
+      toast(reply.pages_differ ? `Added, but it has ${countOf(reply.original_pages, "page")} and the text copy has ${reply.pages}, so links may open on the wrong page.`
+        : `Added. ${file.name} now has a PDF link.`);
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  input.click();
 }
 
 async function deleteLibraryFile(file) {
@@ -2898,6 +2946,7 @@ function packResult(pack, reply) {
   const figures = reply.added.reduce((sum, file) => sum + file.figures, 0);
   const parts = [`added ${countOf(reply.added.length, "document")}${figures ? ` with ${countOf(figures, "figure")}` : ""}`];
   if (reply.replaced.length) parts.push(`replaced ${countOf(reply.replaced.length, "older file")}`);
+  if (reply.originals.length) parts.push(`kept ${countOf(reply.originals.length, "PDF")} as the original of a text copy`);
   if (reply.duplicates.length) parts.push(`${reply.duplicates.length} already in your library`);
   if (reply.pictures_not_used) parts.push(`left out ${countOf(reply.pictures_not_used, "picture")} no document shows`);
   return { text: `${pack.name}: ${parts.join(", ")}.`, problems: reply.skipped.map((file) => `${file.name}: ${file.why}`) };
@@ -2931,6 +2980,7 @@ async function submitLibraryForm(event) {
   let failures = 0;
   let imported = "";
   let replaced = 0;
+  let attached = 0;
   for (const pack of packs) {
     const row = el("li", { text: `${pack.name}: unpacking and reading. A big one can take a few minutes...` });
     progress.append(row);
@@ -2953,7 +3003,10 @@ async function submitLibraryForm(event) {
       row.className = "failed";
     }
   }
-  for (const file of shelf.chosen.filter((chosen) => !packs.includes(chosen))) {
+  // Text first, so a PDF chosen together with its text copy finds it in the library.
+  const isText = (file) => /\.(md|txt)$/i.test(file.name);
+  const singles = shelf.chosen.filter((chosen) => !packs.includes(chosen)).sort((a, b) => isText(b) - isText(a));
+  for (const file of singles) {
     const row = el("li", { text: `${file.name}: saving and reading...` });
     progress.append(row);
     row.scrollIntoView({ block: "nearest" });
@@ -2961,6 +3014,9 @@ async function submitLibraryForm(event) {
       const entry = await uploadOne(file, details);
       if (entry.duplicate) {
         row.textContent = `${file.name}: already in your library, so skipped.`;
+      } else if (entry.attached) {
+        attached += 1;
+        row.textContent = `${file.name}: kept as the original PDF of ${entry.name}.`;
       } else {
         added.push(entry.id);
         row.textContent = `${file.name}: added, ${entry.pages} ${entry.unit}${entry.pages === 1 ? "" : "s"}.${entry.replaced ? ` It replaced ${entry.replaced[0]}.` : ""}`;
@@ -2982,6 +3038,7 @@ async function submitLibraryForm(event) {
   if (added.length) toast((libraryDecided() ? "Added under Unsorted. Claude will read them and file each one, and they're searchable already."
     : "Added. Claude will index them now, and they're searchable already.") + swapped);
   else if (imported) toast(imported);
+  else if (attached) toast(`${countOf(attached, "original PDF")} added to the text ${attached === 1 ? "copy" : "copies"} you have.`);
   return undefined;
 }
 
@@ -3522,6 +3579,7 @@ async function start() {
   $("update-plugin").addEventListener("click", updatePlugin);
   if (!HELP_PAGE && !DOC_ID && !state.setId) showSystemNotice();
   try {
+    if (DOC_ID || COURSE_ID || state.setId) await loadOriginals();
     if (HELP_PAGE) {
       startHelp();
       return;

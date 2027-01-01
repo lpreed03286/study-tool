@@ -408,13 +408,13 @@ class Engine:
         requests = [r for r in self._load_requests() if r["form"].get("kind") == "index"]
         indexing = {file for r in requests if r["state"] == "waiting" for file in r["form"]["files"]}
         stopped = {file: r for r in requests if r["state"] == "failed" for file in r["form"]["files"]}
-        files = []
+        files, originals = [], set(self.library.originals())
         for entry in self.library.all():
             unread = len(self.library._unread(entry))
             files.append({**{k: entry[k] for k in ("id", "name", "ext", "size", "added_at", "class_name", "class_number", "subject",
                                                    "doc_type", "unit", "pages", "topics")},
                           "class": class_label(entry), "indexed": bool(entry["indexed_at"]), "pictures_unread": unread,
-                          "indexing": entry["id"] in indexing,
+                          "indexing": entry["id"] in indexing, "original": entry["id"] in originals,
                           "index_stopped": stopped[entry["id"]]["reason"] if entry["id"] in stopped else "",
                           "replaced": self.library.can_undo(entry)})
         return {"files": files}

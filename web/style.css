@@ -632,6 +632,10 @@ svg.gdt { vertical-align: middle; overflow: visible; margin: 0 1px; max-width: 1
 .doc-step h4 { margin: 0 0 2px; font-size: 14px; }
 .sources-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; margin: 2px 0 12px; }
 .source-link { color: var(--accent); overflow-wrap: anywhere; }
+.original-link { color: var(--accent); font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; text-decoration: none; white-space: nowrap; }
+.original-link:hover { border-color: var(--accent); }
+.library-row .name + .original-link { margin-left: 8px; }
+@media print { .original-link { display: none; } }
 .source-link.unchecked { color: var(--warn); }
 .chip.own-words { margin-left: 0; }
 

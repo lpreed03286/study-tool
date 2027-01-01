@@ -323,6 +323,9 @@ class App:
         if action == "library_undo":
             engine.library.undo_replace(body.get("id", ""))
             return engine.library_view()
+        if action == "library_remove_original":
+            engine.library.remove_original(body.get("id", ""))
+            return engine.library_view()
         if action == "update_sources":
             return engine.update_sources(str(body.get("kind") or ""), str(body.get("id") or ""))
         if action == "library_update":
@@ -468,7 +471,7 @@ def make_handler(app: App):
             self._note(f"GET {url.path}")
             if url.path.startswith("/source/"):
                 return self._source_file(url)
-            if url.path.startswith("/file/"):
+            if url.path.startswith(("/file/", "/original/")):
                 return self._library_file(url)
             if url.path.startswith("/export/"):
                 return self._export_file(url)
@@ -497,7 +500,9 @@ def make_handler(app: App):
             supplied = parse_qs(url.query).get("token", [""])[0]
             if not self._trusted_origin() or not self._choose_space(supplied):
                 return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain")
-            path = self.engine.library.view_path(url.path.removeprefix("/file/"))
+            library = self.engine.library
+            path = (library.original_path(url.path.removeprefix("/original/")) if url.path.startswith("/original/")
+                    else library.view_path(url.path.removeprefix("/file/")))
             if path is None or not path.is_file():
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             # Text stays plain and never runs as a page, whatever the file holds.
@@ -574,6 +579,8 @@ def make_handler(app: App):
                             break
                         out.write(chunk)
                         remaining -= len(chunk)
+                if query.get("original_of"):
+                    return self._json(self.engine.library.attach_original(Path(temporary), query["original_of"], query.get("name", "")))
                 return self._json(self.engine.library_added(self.engine.library.add(Path(temporary), query.get("name", ""), query)))
             except LibraryError as refusal:
                 return self._json({"error": str(refusal)}, HTTPStatus.BAD_REQUEST)
@@ -600,6 +607,8 @@ def make_handler(app: App):
                     return self._json({"sets": self.engine.list_sets()})
                 if url.path == "/api/files":
                     return self._json(self.engine.library_view())
+                if url.path == "/api/files/originals":
+                    return self._json({"files": self.engine.library.originals()})
                 if url.path == "/api/files/search":
                     return self._json(self.engine.library.search(query.get("q", ""), limit=200, narrow=True))
                 if url.path == "/api/doc":
