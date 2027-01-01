@@ -605,7 +605,24 @@ class Engine:
                                          args.get("name") or "")
         if not saved["pictures_not_read_yet"]:
             self._finish_index(saved["file"])
-        return saved
+        # A file still waiting under Unsorted joins when it's filed, so filing it finds it.
+        joined = None if class_label(self.library.get(saved["file"])) == UNSORTED_TOPIC else self._join_original(saved["file"])
+        return {**saved, **({"kept_as_original_pdf_of": joined} if joined else {})}
+
+    def _join_original(self, file_id: str) -> str:
+        """The name of the text copy a PDF now sits beside, if it has one."""
+        copy = self.library.join(file_id)
+        if copy:
+            self.library_added({})
+        return copy["name"] if copy else ""
+
+    def join_originals(self) -> None:
+        """For PDFs that arrived before this could tell. A problem with one must not stop the program."""
+        try:
+            if self.library.join_all():
+                self.library_added({})
+        except (LibraryError, OSError) as problem:
+            print(f"worksheet: original PDFs weren't joined: {problem}", file=sys.stderr)
 
     def _finish_index(self, file_id: str) -> None:
         with self.lock:
@@ -992,9 +1009,11 @@ class Engine:
             moved.append(entry["id"])
         self.topics.note(topic, area)
         replaced = [name for file_id in moved for name in self.library.settle(file_id)]
+        joined = [name for name in map(self._join_original, moved) if name]
         if replaced:
             self.library_added({})
-        return {"ok": True, "topic": topic, "files": moved, **({"replaced_older_versions": replaced} if replaced else {})}
+        return {"ok": True, "topic": topic, "files": moved, **({"replaced_older_versions": replaced} if replaced else {}),
+                **({"kept_as_original_pdf_of": joined, "note": "Those PDFs sit beside their text copies now and need no index."} if joined else {})}
 
     def _uploaded(self, file_ids) -> list[dict]:
         """Files the student uploaded with the form. They're in the library already."""

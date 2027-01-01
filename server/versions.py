@@ -47,6 +47,20 @@ def same_document(pdf: str, text: str) -> bool:
     return not a and not b and plain[0] == plain[1] and re.sub(r"[\W\d_]+", "", plain[0]) not in VAGUE
 
 
+def mentions(pdf: str, text: str) -> bool:
+    """A looser sign, for when the pages agree too: the PDF's name has the text's standard number, and no other year."""
+    pdf, standard = Path(pdf).stem.lower(), designation(Path(text).stem)
+    if not standard or designation(pdf):
+        return False
+    number, edition = standard["key"].split(":")[1], standard["edition"]
+    if len(edition) == 1:
+        if set(re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", pdf)) - {str(edition[0])}:
+            return False
+    else:
+        number += edition[1].lower()
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(number)}(?![a-z0-9]|\.\d)", pdf))
+
+
 def compare(new: str, old: str) -> str:
     """How the file named new relates to the one named old: newer, older, same, or "" for unrelated."""
     new, old = Path(new), Path(old)

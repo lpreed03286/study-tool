@@ -188,14 +188,40 @@ class Library:
     def remove_original(self, file_id: str) -> None:
         (self._folder(file_id) / ORIGINAL_PDF).unlink(missing_ok=True)
 
-    def _text_copy(self, source: Path, name: str, details: dict) -> dict | None:
+    def _text_copy(self, names: set[str], details: dict, count) -> dict | None:
         """The text file here that a PDF is the original of, if its name says so and its pages agree."""
-        label = class_label(details)
-        found = [entry for entry in self.all() if entry["ext"] in TEXT and label in (class_label(entry), UNSORTED)
-                 and any(versions.same_document(name, known) for known in {entry["name"], entry.get("uploaded_as") or entry["name"]})]
-        if len(found) != 1 or (found[0]["unit"] == "page" and len(_pdf_pages(source)) != found[0]["pages"]):
+        label, same, close = class_label(details), [], []
+        for entry in self.all():
+            if entry["ext"] not in TEXT or label not in (class_label(entry), UNSORTED):
+                continue
+            pairs = [(name, known) for name in names for known in {entry["name"], entry.get("uploaded_as") or entry["name"]}]
+            if any(versions.same_document(*pair) for pair in pairs):
+                same.append(entry)
+            elif entry["unit"] == "page" and any(versions.mentions(*pair) for pair in pairs):
+                close.append(entry)
+        found = same or close
+        if len(found) != 1 or (found[0]["unit"] == "page" and count() != found[0]["pages"]):
             return None
         return found[0]
+
+    def join(self, file_id: str) -> dict | None:
+        """A PDF that came in as a file of its own goes beside its text copy, once its name or topic shows
+        which that is. It's set aside like a replaced file, so Bring back undoes it, and then it stays apart."""
+        with self.lock:
+            pdf = self.get(file_id)
+            if pdf["ext"] != ".pdf" or pdf.get("own"):
+                return None
+            copy = self._text_copy({pdf["name"], pdf.get("uploaded_as") or pdf["name"]}, pdf, lambda: pdf["pages"])
+            if not copy:
+                return None
+            beside = self._folder(copy["id"]) / ORIGINAL_PDF
+            if not beside.is_file():
+                shutil.copyfile(self._folder(file_id) / "original.pdf", beside)
+            self._replace([pdf], copy)
+            return copy
+
+    def join_all(self) -> int:
+        return sum(self.join(entry["id"]) is not None for entry in self.all() if entry["ext"] == ".pdf")
 
     # --- Adding --------------------------------------------------------------
 
@@ -229,7 +255,7 @@ class Library:
                     if not self._says_more(source, ext, entry, bundle, at):
                         return {**entry, "duplicate": True}
                     old = [entry]
-            copy = self._text_copy(source, name, clean) if ext == ".pdf" else None
+            copy = self._text_copy({name}, clean, lambda: len(_pdf_pages(source))) if ext == ".pdf" else None
             if copy:
                 return self.attach_original(source, copy["id"], name)
             old = old or self._older_versions(name, clean, folder_in, batch)
@@ -350,7 +376,10 @@ class Library:
                 aside = self._set_aside(old["id"])
                 if (aside / "meta.json").exists():
                     aside.rename(self._folder(old["id"]))
-                    labels.add(class_label(self.get(old["id"])))
+                    back = self.get(old["id"])
+                    if back["ext"] == ".pdf" and entry["ext"] in TEXT:
+                        self._save({**back, "own": True})
+                    labels.add(class_label(back))
                 else:
                     kept.append(old)
             entry["replaces"] = kept
@@ -470,13 +499,20 @@ class Library:
         """Copies another library's files on one topic. Each copy gets an id of its own, so the two can't be confused."""
         copied = 0
         with self.lock:
-            here = {entry["sha256"] for entry in self.all() if class_label(entry) == label}
+            here = {entry["sha256"]: entry["id"] for entry in self.all() if class_label(entry) == label}
             for entry in other.all():
-                if class_label(entry) != label or entry["sha256"] in here:
+                if class_label(entry) != label:
+                    continue
+                if entry["sha256"] in here:
+                    # Copied earlier, but its original PDF may have been added since.
+                    beside, pdf = self._folder(here[entry["sha256"]]) / ORIGINAL_PDF, other._folder(entry["id"]) / ORIGINAL_PDF
+                    if pdf.is_file() and not beside.is_file():
+                        shutil.copyfile(pdf, beside)
+                        copied += 1
                     continue
                 file_id = uuid.uuid4().hex[:12]
                 shutil.copytree(other._folder(entry["id"]), self._folder(file_id))
-                self._save({**{key: value for key, value in entry.items() if key != "replaces"}, "id": file_id})
+                self._save({**{key: value for key, value in entry.items() if key not in ("replaces", "own")}, "id": file_id})
                 copied += 1
             if copied:
                 self._write_overview(label)

@@ -136,6 +136,7 @@ class App:
                 folder = spaces.prepare(spaces.folder_for(self.data))
                 self.test_engine = Engine(folder, self.call_worker, self._emit_test, self.allow_local_sources)
                 self.test_engine.interrupt_requests()
+                self.test_engine.join_originals()
             return self.test_engine
 
     def _emit_test(self, event: dict) -> None:
@@ -752,6 +753,7 @@ def main() -> None:
 
     app = App(data, allow_local_sources=options.allow_local_sources)
     app.engine.interrupt_requests()
+    app.engine.join_originals()
     app.token = saved.get("token") or secrets.token_urlsafe(32)
     app.test_token = saved.get("test_token") or app.test_token
     server = bind(options.port or int(saved.get("port") or 0), make_handler(app))

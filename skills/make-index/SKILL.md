@@ -37,6 +37,8 @@ If the request says the files are waiting under Unsorted, also decide what each 
 - `area`: a broad shelf such as Math, Science, Engineering, Languages or Work, matching the area their topic already has.
 - `doc_type`: the closest entry from the tool's list.
 
+If the answer has `kept_as_original_pdf_of`, that PDF now sits beside the text copy the student already has, so don't index it.
+
 Files that belong together go in one call. Tell the student in a line where each file went, so they can move one if it's wrong.
 
 ## Pages that are pictures

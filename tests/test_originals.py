@@ -94,3 +94,49 @@ def test_a_pdf_and_its_text_copy_in_one_zip_become_one_file(library, tmp_path):
         out.writestr(f"b/{TEXT}", marked())
     reply = library.add_packed(pack, DETAILS, False)
     assert reply["originals"] == ["ASME Y99.5-2018.pdf"] and [f["name"] for f in reply["added"]] == [TEXT] and len(library.originals()) == 1
+
+
+def test_a_short_name_is_enough_when_the_pages_agree():
+    near, y145 = versions.mentions, "ASME Y14.5-2018 - Dimensioning and Tolerancing (full text).md"
+    assert near("Y14.5.pdf", y145) and near("scan of y14.5 (2018).pdf", y145)
+    assert near("Microsoft Word - MIL-STD-31000C-Final Draft 21-APR-2025.pdf", "MIL-STD-31000C - Technical Data Packages (full text).md")
+    for other in ("Y14.5.1.pdf", "Y14.5-2009.pdf", "Y14.100.pdf", "14.5.pdf", "scan.pdf"):
+        assert not near(other, y145), other
+    assert not near("old 31000B draft.pdf", "MIL-STD-31000C - Technical Data Packages (full text).md")
+
+
+def test_a_pdf_named_by_claude_later_joins_then_and_can_be_brought_back(tmp_path):
+    from engine import Engine
+    engine = Engine(tmp_path / "data", lambda *a, **k: None, lambda event: None)
+    library = engine.library
+    text = add_text(library, tmp_path)
+    alone = library.add(pdf(tmp_path), "scan0001.pdf", {"class_name": "Unsorted"})
+    assert "attached" not in alone
+    saved = engine.save_library_index({"file": alone["id"], "summary": "S", "name": "ASME Y99.5-2018 - Made Up Rules (original PDF)"})
+    assert "kept_as_original_pdf_of" not in saved and len(library.all()) == 2, "filing it still has to find it"
+    filed = engine.library_set_topic([alone["id"]], DETAILS["class_name"])
+    if "kept_as_original_pdf_of" not in filed:  # The text copy's topic has a course code, which filing can't give.
+        library.update(alone["id"], DETAILS)
+        engine.join_originals()
+    assert [e["id"] for e in library.all()] == [text["id"]] and library.originals().count(text["id"]) == 1
+    library.undo_replace(text["id"])
+    engine.join_originals()
+    assert {e["id"] for e in library.all()} == {text["id"], alone["id"]}, "one brought back stays apart"
+
+
+def test_filing_a_pdf_under_its_text_copys_topic_joins_them(tmp_path):
+    from engine import Engine
+    engine = Engine(tmp_path / "data", lambda *a, **k: None, lambda event: None)
+    text = add_text(engine.library, tmp_path, class_number="", class_name="Rules")
+    alone = engine.library.add(pdf(tmp_path), "scan0001.pdf", {"class_name": "Unsorted"})
+    engine.save_library_index({"file": alone["id"], "summary": "S", "name": "ASME Y99.5-2018"})
+    assert engine.library_set_topic([alone["id"]], "Rules")["kept_as_original_pdf_of"] == [TEXT]
+    assert [e["id"] for e in engine.library.all()] == [text["id"]]
+
+
+def test_copying_a_topic_again_brings_pdfs_added_since(library, tmp_path):
+    entry, there = add_text(library, tmp_path), Library(tmp_path / "test")
+    label = "PHYS 101 Waves"
+    assert there.copy_from(library, label) == 1
+    library.attach_original(pdf(tmp_path), entry["id"], "any.pdf")
+    assert there.copy_from(library, label) == 1 and len(there.originals()) == 1 and there.copy_from(library, label) == 0

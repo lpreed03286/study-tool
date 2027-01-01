@@ -2662,7 +2662,8 @@ function libraryRow(file, hits) {
       el("div", { class: "muted", text: details })),
     el("div", { class: `state${status.stopped ? " stopped" : ""}`, text: status.text }),
     file.replaced.length > 0 && el("details", { class: "muted", "data-replaced": file.id },
-      el("summary", { text: `Replaced ${countOf(file.replaced.length, "older file")}` }),
+      el("summary", { text: file.original && file.replaced.every((name) => /\.pdf$/i.test(name)) ? "Its PDF was a separate file"
+        : `Replaced ${countOf(file.replaced.length, "older file")}` }),
       el("ul", {}, ...file.replaced.map((name) => el("li", { text: name }))),
       el("button", { type: "button", text: "Bring back", "data-action": "library-undo", onclick: () => libraryAct({ action: "library_undo", id: file.id }) })),
     ...hits.slice(0, 5).map((hit) => el("div", { class: "library-hit" },
