@@ -84,7 +84,8 @@ def _words(name: str) -> str:
 def _place(worksheet: dict, problem: dict, step: dict) -> dict:
     """Where an answer belongs: its class, the topic inside it, and the kind of problem inside that."""
     if problem["method"] == "course_items":
-        topic = problem.get("section") or problem.get("topic") or worksheet["title"]
+        # An old question brought back in a later check still belongs to the section it came from.
+        topic = step.get("section") or problem.get("section") or problem.get("topic") or worksheet["title"]
         sort, section = step.get("objective_text") or problem.get("topic") or topic, ""
     else:
         topic, section = _words(problem["method"]), problem.get("section", "")

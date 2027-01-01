@@ -24,7 +24,7 @@ import source_map
 import sources
 import stats
 import written
-from courses import INTENTIONS, CourseError, Courses
+from courses import DONE, INTENTIONS, CourseError, Courses, counts
 from library import Library, LibraryError, class_label
 from stats import History
 from storage import read_json, write_json
@@ -52,6 +52,7 @@ EXAMPLE_SECONDS = 240
 DOC_BASE_SECONDS = 60
 CONCEPT_METHOD = "concept_questions"  # Teaches no section's technique, so it needs no repertoire check.
 COURSE_METHOD = "course_items"  # Course check items aren't a textbook technique either.
+REVIEW_ITEMS = 3  # The most old questions a new course check brings back.
 COURSE_LOG_PREFIX = "course:"  # Course misses are kept apart, so they can't shift ODE study plans.
 
 
@@ -203,6 +204,9 @@ class Engine:
         if failed:
             # All or nothing, so the student never sees a partial set by accident.
             return {"ok": False, "created": False, "failed": failed, "verified_ok": len(built)}
+        review = self._review_problem(link, built) if link and link["role"] == "check" else None
+        if review:
+            built.append(review)
         set_id = self._new_id(request.get("title") or "worksheet", self._set_path)
         worksheet = {
             "id": set_id, "title": request.get("title") or "Worksheet", "created_at": time.time(),
@@ -225,6 +229,8 @@ class Engine:
                    "problems": [{"id": p["id"], "statement": p["statement"], "method": p["method"],
                                  "section": p["section"], "topic": p["topic"],
                                  "verified": p["plan"]["verified"]} for p in built]}
+        if review:
+            created["review_items"] = len(review["plan"]["steps"])
         if references:
             created["grounding"] = self._grounding(problems)
         return created
@@ -1048,14 +1054,15 @@ class Engine:
             course, section, role = owner
             progress = self.load_progress(set_id)
             exam = progress.get("exam")
-            if exam and exam.get("submitted_at"):
-                if exam["results"]["score"]["pending"]:
-                    return
-                items, when = self._exam_items(worksheet, progress, exam), exam["submitted_at"]
-            elif role == "check" and not exam:
-                items, when = self._practice_items(worksheet, progress), 0.0
-            else:
+            if role == "placement" and not exam:
                 return  # Placement counts only as one exam, with no hints.
+            when = (exam or {}).get("submitted_at") or 0.0
+            # Old questions never hold up or change the result of the section the check is for.
+            items = self._results(worksheet, progress, [p for p in worksheet["problems"] if not p.get("review")])
+            old = [p for p in worksheet["problems"] if p.get("review")]
+            reviewed = self._results(worksheet, progress, old) if old else None
+            if reviewed:
+                self.courses.record_review(course["id"], set_id, reviewed, time.time())
             if items is None:
                 return
             if role == "placement":
@@ -1068,9 +1075,65 @@ class Engine:
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
+    def _results(self, worksheet: dict, progress: dict, problems: list[dict]) -> list[dict] | None:
+        """How each question of these problems went, or None while any of them is still open."""
+        part, exam = {**worksheet, "problems": problems}, progress.get("exam")
+        if not exam:
+            return self._practice_items(part, progress)
+        if not exam.get("submitted_at") or exam["results"]["score"]["pending"]:
+            return None
+        return self._exam_items(part, progress, exam)
+
+    def _review_problem(self, link: dict, built: list[dict]) -> dict | None:
+        """A few questions from sections already done, added to a new section's check, since recalling
+        something later is what makes it last. They're copies of questions from finished checks, so
+        their keys are already verified. Missed ones come first, then those not seen for longest."""
+        try:
+            course = self.courses.get(link["id"])
+            if self.courses.section(course, link["section"])["attempts"]:
+                return None  # A retry is for what was missed, so it stays short.
+            done = {s["id"] for s in self.courses.sections(course) if s["status"] in DONE} - {link["section"]}
+            latest: dict[tuple, dict] = {}
+            for section in self.courses.sections(course):
+                for set_id in dict.fromkeys([*(a["set"] for a in section["attempts"]), section.get("check_set")]):
+                    if not set_id or not self._set_path(set_id).exists():
+                        continue
+                    worksheet, progress = self.load_set(set_id), self.load_progress(set_id)
+                    for problem in worksheet["problems"]:
+                        if problem["method"] != COURSE_METHOD or not problem["sealed"]:
+                            continue
+                        for step, item in zip(problem["plan"]["steps"], self._results(worksheet, progress, [problem]) or []):
+                            # A question asked again keeps its first identity, so it isn't taken for a new one.
+                            origin = step.get("review_of") or [set_id, problem["id"], step["id"]]
+                            found = {"step": step, "origin": origin, "section": item["section"], "right": counts(item),
+                                     "at": worksheet["created_at"]}
+                            if item["section"] in done and found["at"] >= latest.get(tuple(origin), found)["at"]:
+                                latest[tuple(origin)] = found
+            waiting, chosen = list(latest.values()), []
+            wanted = min(REVIEW_ITEMS, max(1, round(sum(len(p["plan"]["steps"]) for p in built) / 3)))
+            while waiting and len(chosen) < wanted:
+                used = [c["section"] for c in chosen]
+                best = min(waiting, key=lambda f: (f["right"], used.count(f["section"]), f["at"]))
+                chosen.append(best)
+                # One question for each objective, so the few there are cover more.
+                waiting = [f for f in waiting if (f["section"], f["step"]["objective"]) != (best["section"], best["step"]["objective"])]
+            if not chosen:
+                return None
+            steps = [{**f["step"], "id": f"q{n}", "section": f["section"], "review_of": f["origin"]} for n, f in enumerate(chosen, 1)]
+            problem = {"id": f"p{len(built) + 1}", "statement": "\\text{Review: from earlier sections}", "ic": [], "method": COURSE_METHOD,
+                       "topic": "Review", "section": link["section"], "context": "", "origin": "review", "review": True,
+                       "plan": {"kind": "course", "method": COURSE_METHOD, "steps": steps,
+                                "verified": {"concept": "These questions and their answers come from checks you finished earlier"}}}
+            problem["seal"] = seal(problem)
+            return problem
+        except Exception:
+            # The new check matters more than its extra questions.
+            traceback.print_exc(file=sys.stderr)
+            return None
+
     @staticmethod
     def _item(problem: dict, step: dict, **result) -> dict:
-        return {"section": problem.get("section", ""), "objective": step.get("objective") or step["type"],
+        return {"section": step.get("section") or problem.get("section", ""), "objective": step.get("objective") or step["type"],
                 "judged_by_claude": bool(step["check"].get("concept")), **result}
 
     def _practice_items(self, worksheet: dict, progress: dict) -> list[dict] | None:
@@ -2022,7 +2085,7 @@ class Engine:
         return result
 
     def _tab_view(self, number: int, problem: dict, progress: dict) -> dict:
-        tab = {"id": problem["id"], "number": number, "method": problem["method"]}
+        tab = {"id": problem["id"], "number": number, "method": problem["method"], "review": bool(problem.get("review"))}
         if not problem["sealed"]:
             return {**tab, "done": 0, "total": 0, "complete": False, "unverified": True}
         if self._is_skipped(progress, problem):
@@ -2044,7 +2107,7 @@ class Engine:
     def _problem_view(self, worksheet: dict, problem: dict, progress: dict) -> dict:
         base = {"id": problem["id"], "statement": problem["statement"], "ic": problem["ic"],
                 "context": problem.get("context", ""), "topic": problem["topic"], "section": problem["section"], "method": problem["method"],
-                "origin": problem["origin"], "approach": bool(problem.get("approach"))}
+                "origin": problem["origin"], "approach": bool(problem.get("approach")), "review": bool(problem.get("review"))}
         if not problem["sealed"]:
             return {**base, "unverified": True, "steps": [], "total": 0}
         if self._is_skipped(progress, problem):

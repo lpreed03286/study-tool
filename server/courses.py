@@ -69,14 +69,18 @@ def _ratio(value, name: str) -> float:
     return number
 
 
+def counts(item: dict) -> bool:
+    """Right on the first try, without the answer being shown."""
+    return bool(item.get("correct") and not item.get("retried") and not item.get("answer_shown") and not item.get("skipped"))
+
+
 def mastery(rule: dict, items: list[dict]) -> dict:
     """Scores one finished check. An item counts if it's right on the first try without the answer
     being shown. Later tries are for learning, or multiple choice could be passed by elimination.
     A nudge or method hint is fine, but if more than max_hints_ratio of the items needed one, the
     section isn't mastered yet. Skipped items count as missed."""
     total = len(items)
-    counted = [i for i in items if i.get("correct") and not i.get("retried") and not i.get("answer_shown")
-               and not i.get("skipped")]
+    counted = [i for i in items if counts(i)]
     hinted = sum(bool(i.get("hinted")) for i in counted)
     score = len(counted) / total if total else 0.0
     hints_ratio = hinted / total if total else 0.0
@@ -319,7 +323,7 @@ class Courses:
                 "lesson_doc": previous.get("lesson_doc"), "check_set": previous.get("check_set"),
                 "practice_sets": previous.get("practice_sets", []), "attempts": previous.get("attempts", []),
                 "mastery": previous.get("mastery"), "tested_out": previous.get("tested_out", False),
-                "sources": previous.get("sources", [])}
+                "sources": previous.get("sources", []), "reviews": previous.get("reviews", [])}
 
     @staticmethod
     def sections(course: dict) -> list[dict]:
@@ -480,6 +484,25 @@ class Courses:
             verdict = "mastered" if result["passed"] else "not yet mastered"
             return self._save(course, f"{section_id} check: {result['correct']} of {result['total']}, {verdict}")
 
+    def record_review(self, course_id: str, set_id: str, items: list[dict], when: float) -> None:
+        """How old questions went in a later section's check. A miss doesn't take mastery away, but it
+        shows as a weak spot, so the next lesson can go over it."""
+        with self.lock:
+            course = self.get(course_id)
+            by_section: dict[str, list[dict]] = {}
+            for item in items:
+                by_section.setdefault(item["section"], []).append(item)
+            changed = []
+            for section in self.sections(course):
+                found, earlier = by_section.get(section["id"]), section.get("reviews") or []
+                if found and not any(r["set"] == set_id for r in earlier):
+                    missed = sorted({i["objective"] for i in found if not counts(i)})
+                    section["reviews"] = [*earlier, {"set": set_id, "at": when, "correct": sum(map(counts, found)),
+                                                     "total": len(found), "missed_objectives": missed}][-ATTEMPTS_KEPT:]
+                    changed.append(f"{section['id']} {section['reviews'][-1]['correct']} of {len(found)}")
+            if changed:
+                self._save(course, f"review of earlier sections: {', '.join(changed)}")
+
     def choose_placement(self, course_id: str, section_ids: list[str]) -> dict:
         """Early sections only: every prerequisite of a chosen section is chosen too."""
         with self.lock:
@@ -550,7 +573,7 @@ class Courses:
     def weak_spots(course: dict) -> list[str]:
         counts: dict[str, int] = {}
         for section in Courses.sections(course):
-            for attempt in section.get("attempts", []):
+            for attempt in [*section.get("attempts", []), *(section.get("reviews") or [])]:
                 for objective in attempt.get("missed_objectives", []):
                     counts[f"{section['id']}: {objective}"] = counts.get(f"{section['id']}: {objective}", 0) + 1
         return [k for k, _ in sorted(counts.items(), key=lambda kv: -kv[1])][:OVERVIEW_WEAK_SPOTS]
@@ -605,8 +628,10 @@ class Courses:
         for prereq_id in section["prereqs"]:
             prereq = self.section(course, prereq_id)
             result = prereq.get("mastery") or {}
+            reviews = prereq.get("reviews") or []
             prereqs.append({"id": prereq_id, "title": prereq["title"], "status": prereq["status"],
-                            "score": result.get("score"), "missed_objectives": result.get("missed_objectives", [])})
+                            "score": result.get("score"), "missed_objectives": result.get("missed_objectives", []),
+                            **({"missed_in_last_review": reviews[-1]["missed_objectives"]} if reviews else {})})
         plan = course.get("plan") or DEFAULT_PLAN
         kinds = section["assessment_kinds"] if section["assessment_kinds"] and plan["assessment"]["per_section_override"] \
             else plan["assessment"]["default_kinds"]

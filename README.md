@@ -186,6 +186,10 @@ checked quote, and what it's good for, such as a definition or an example. Claud
 a chapter at a time, in your own files first, and the lesson, the check and any retry all
 start from that list. The course page shows it, with any objective that has no source yet.
 
+Each new section's check ends with up to three questions from sections already done, the
+missed and the longest unseen first. They're copied from finished checks, so they cost no
+Claude usage, and they never count toward the new section.
+
 A section opens only once its prerequisites are mastered or tested out. The server decides
 that from your results, never from what Claude says. Multiple choice and numeric items are
 graded exactly, with decimals allowed and the unit always stated. Short answers are judged

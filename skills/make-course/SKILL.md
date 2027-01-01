@@ -67,10 +67,10 @@ Offer a placement quiz if the intake suggests they already know the early materi
 Only one section per request, unless the student asks for more.
 
 1. Call `course_overview`, then `course_section` for the section. If its status is `locked`, stop and tell the student which prerequisites are left. The server refuses anyway.
-2. Read `prereq_performance` and `last_attempt`. If an earlier section was passed with missed objectives, revisit those briefly in this lesson.
+2. Read `prereq_performance` and `last_attempt`. If an earlier section was passed with missed objectives, revisit those briefly in this lesson. Do the same for `missed_in_last_review`, which is what they've since forgotten.
 3. **The sources:** `course_section` lists the section's saved `sources`, with what each page is good for, and `objectives_without_a_source`. If there are gaps, map them first, as below. Then read the listed pages instead of searching again.
 4. **The lesson:** write a study guide by the make-doc rules, in the plan's presentation style, covering every objective. Call `create_doc` with `kind: "study_guide"`, `course`, `section` and `course_role: "lesson"`. Add `regenerate: true` only if the student asked for a new lesson.
-5. **The check:** call `create_set` with `course`, `section`, `course_role: "check"`, a `title`, `textbook: {"name": "<course title>"}` and the problems below. Pass `request_id` here if the request names one, since this is the last thing you make. Don't add a concept-check problem, because the check is already that.
+5. **The check:** call `create_set` with `course`, `section`, `course_role: "check"`, a `title`, `textbook: {"name": "<course title>"}` and the problems below. Pass `request_id` here if the request names one, since this is the last thing you make. Don't add a concept-check problem, because the check is already that. The server adds a few old questions from finished sections at the end by itself, and `review_items` says how many, so don't write any.
 6. Report in 2 or 3 lines: what the section covers, the item count by kind, how many are graded exactly against how many are judged by Claude, and how many sources were confirmed. Then call `open_worksheet`, unless the request came from the course page.
 
 ### The source map

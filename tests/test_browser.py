@@ -2251,6 +2251,38 @@ def test_a_section_shows_where_its_lesson_comes_from(server, home, course_site):
     home.screenshot(path=SHOTS / f"63-course-sources-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
 
 
+def test_the_next_check_ends_with_an_old_question(server, home, course_site):
+    course = make_course(server, course_site)
+    first = server.tool("create_set", title="Orbit check", textbook={"name": "Orbital mechanics"}, problems=[COURSE_ITEMS],
+                        course=course, section="c1-s1", course_role="check")["set"]
+    def act(action, set_id, problem, **more):
+        request = urllib.request.Request(f"http://127.0.0.1:{server.port}/api/action", method="POST",
+                                         data=json.dumps({"action": action, "set": set_id, "problem": problem, **more}).encode(),
+                                         headers={"X-Worksheet-Token": server.token, "Content-Type": "application/json"})
+        urllib.request.urlopen(request, timeout=30).read()
+    for step, latex in (("q1", "choices:1"), ("q2", "choices:0,2"), ("q3", "9.81")):
+        act("submit", first, "p1", step=step, latex=latex)
+    made = server.tool("create_set", title="Period check", textbook={"name": "Orbital mechanics"},
+                       problems=[{**COURSE_ITEMS, "section": "c1-s2"}], course=course, section="c1-s2", course_role="check")
+    assert made["review_items"] == 1, made
+    home.goto(f"{server.url}&set={made['set']}")
+    tab = home.locator("#tabs [data-tab='p2']")
+    tab.wait_for()
+    assert tab.inner_text().startswith("Review")
+    tab.click()
+    home.locator("[data-review-note]").wait_for()
+    assert home.locator("[data-first-try]").count() == 0 and "What shape is a planet's orbit?" in home.locator("#main").inner_text()
+    home.screenshot(path=SHOTS / f"64-course-review-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    act("submit", made["set"], "p2", step="q1", latex="choices:0")
+    act("submit", made["set"], "p2", step="q1", latex="choices:1")
+    home.reload()
+    home.locator("#main .verified").wait_for()
+    assert "checks you finished earlier" in home.locator("#main .verified").inner_text()
+    home.goto(f"{server.url}&course={course}")
+    assert home.locator("[data-reviewed='c1-s1']").inner_text() == "Last review: 0 of 1 remembered."
+    assert "Mastered" in home.locator(".course-section[data-section='c1-s1']").inner_text()
+
+
 def test_course_check_items_take_choices_and_a_number_with_its_unit(server, home, course_site):
     course = make_course(server, course_site)
     made = server.tool("create_set", title="Orbit check", textbook={"name": "Orbital mechanics"}, problems=[COURSE_ITEMS],

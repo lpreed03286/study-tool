@@ -235,7 +235,7 @@ function renderHeader(view) {
       class: `tab${tab.complete && !examRunning ? " complete" : ""}${tab.skipped ? " skipped" : ""}`, role: "tab",
       "aria-selected": selected ? "true" : "false", "data-tab": tab.id,
       onclick: () => selectTab(tab.id),
-    }, document.createTextNode(`Problem ${tab.number}`), el("span", { class: "count", text: count }));
+    }, document.createTextNode(tab.review ? "Review" : `Problem ${tab.number}`), el("span", { class: "count", text: count }));
   }));
 
   const problem = view.problem;
@@ -338,7 +338,9 @@ function courseProblemCard(card, problem, course, inExam) {
   if (course.role === "placement" && !inExam) {
     card.append(el("p", { class: "muted", text: "Placement only counts in Exam mode, so turn on Exam mode to take it." }));
   }
-  if (course.role === "check" && !inExam) {
+  if (problem.review) {
+    card.append(el("p", { class: "muted", "data-review-note": "", text: "These come from sections you've already done, to keep them fresh. They don't count toward this section." }));
+  } else if (course.role === "check" && !inExam) {
     card.append(el("p", { class: "muted", "data-first-try": "", text: "Only your first try at each question counts. You can keep trying after that, to learn it." }));
   }
   if (!inExam && !problem.skipped && !problem.unverified) {
@@ -2050,6 +2052,8 @@ function sectionCard(course, section, titles, linked) {
   if (lastTry && !lastTry.passed) {
     card.append(el("div", { class: "muted", text: `Last check: ${lastTry.correct} of ${lastTry.total}. Not mastered yet.` }));
   }
+  const review = (section.reviews || [])[(section.reviews || []).length - 1];
+  if (review) card.append(el("div", { class: "muted", "data-reviewed": section.id, text: `Last review: ${review.correct} of ${review.total} remembered.` }));
   const actions = [];
   if (section.status === "available" && !section.lesson_doc) {
     const make = el("button", { type: "button", class: "primary", text: "Generate", "data-generate": section.id });
