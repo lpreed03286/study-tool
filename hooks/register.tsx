@@ -682,7 +682,8 @@ function runServer($: EngineInterface, python: string, dataFolder?: string): Pro
             `${$.plugin.root}/server/server.py`,
             ...(dataFolder ? ['--data', dataFolder] : []),
           ],
-          env: { PYTHONDONTWRITEBYTECODE: '1' },
+          // Windows would otherwise save text in an old encoding that has no math or drawing symbols.
+          env: { PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
         })
         for await (const { stream, text } of child) {
           if (stream === 'stderr') {

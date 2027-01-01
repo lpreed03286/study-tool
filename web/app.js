@@ -2327,7 +2327,7 @@ function sourceAddress(source) {
     const route = source.kind === "library" ? "file" : "source";
     // A text file has no pages to jump to, so the link looks for the quote, as it does on a web page.
     if (/\.(md|txt)$/i.test(source.name || "")) return `/${route}/${source.file_id}?${query}#:~:text=${encodeURIComponent(source.quote).replaceAll("-", "%2D")}`;
-    return `/${route}/${source.file_id}?${query}${source.page ? `#page=${source.page}` : ""}`;
+    return `/${route}/${source.file_id}?${query}${source.page ? `#page=${source.page}${pdfQuote(source.quote)}` : ""}`;
   }
   // A text fragment asks the browser to scroll to the quote. Where it doesn't, the page just opens at the top.
   const quote = encodeURIComponent(source.quote).replaceAll("-", "%2D");
@@ -2355,17 +2355,25 @@ async function loadOriginals() {
   } catch { /* the links to the text copies still work */ }
 }
 
+// Firefox's PDF viewer, and browsers built on it, finds and highlights a phrase named in the link.
+// Others ignore this part and stop at the page. A quote with a gap is found by its longest piece.
+function pdfQuote(quote) {
+  const pieces = String(quote || "").replace(/[*`"]/g, "").split(/\.{3}|\u2026/).map((piece) => piece.replace(/\s+/g, " ").trim());
+  const phrase = pieces.sort((a, b) => b.length - a.length)[0];
+  return phrase ? `&search=${encodeURIComponent(phrase)}&phrase=true` : "";
+}
+
 // A text copy's page numbers are its PDF's, so the PDF opens where the quote is. Parts aren't pages.
-function originalLink(id, page, unit) {
+function originalLink(id, page, unit, quote = "") {
   const at = (unit || "page") === "page" ? page : 0;
-  return el("a", { class: "original-link", href: originalAddress(id, at), target: "_blank", rel: "noopener noreferrer",
+  return el("a", { class: "original-link", href: `${originalAddress(id, at)}${at ? pdfQuote(quote) : ""}`, target: "_blank", rel: "noopener noreferrer",
     title: at ? `Open the original PDF at page ${at}` : "Open the original PDF", text: "PDF" });
 }
 
 function sourceLink(source, number) {
   const link = sourceTextLink(source, number);
   if (source.kind !== "library" || !withOriginal.has(source.file_id)) return link;
-  return el("span", { class: "source-pair" }, link, " ", originalLink(source.file_id, source.page, source.unit));
+  return el("span", { class: "source-pair" }, link, " ", originalLink(source.file_id, source.page, source.unit, source.quote));
 }
 
 function sourceTextLink(source, number) {

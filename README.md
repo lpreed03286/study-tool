@@ -124,7 +124,7 @@ the pages it needs. Files live in `library/files/`.
 
 A text copy (Markdown or plain text) can keep the PDF it was made from: **Add original PDF** on its row, or
 add the PDF as usual and it's matched by name and page count. Sources then get a **PDF** link that opens it
-at the cited page. Claude only ever reads the text.
+at the cited page, and in Firefox-based browsers at the quote, highlighted. Claude only ever reads the text.
 
 ## The test space
 

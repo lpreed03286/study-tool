@@ -279,7 +279,7 @@ const HELP_GROUPS = [
         example: "A definition shows Source: Your Chapter 11 slides, p. 5. Click it to open that page, then compare it with the quote in the Sources list at the end.",
         how: [
           `The quote tells you what to look for. If the page doesn't jump to it, use ${MOD}+F.`,
-          "A small PDF link beside a source opens the original PDF, at the same page when the text copy marks its pages. The quote is highlighted only in the text copy.",
+          "A small PDF link beside a source opens the original PDF, at the same page when the text copy marks its pages. In Firefox and browsers built on it, such as LibreWolf, it also scrolls to the quote and highlights it. Other browsers stop at the page.",
           "A confirmed quote shows the source says that passage, not that Claude's explanation of it is right.",
           "(not auto-checked) means a site blocked the check, or the page is a picture. Open it and check it yourself.",
           "Claude's own explanation, no source marks an analogy or explanation that's Claude's rather than a source's.",

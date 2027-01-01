@@ -1427,7 +1427,7 @@ def test_a_pdf_source_links_to_its_page_and_needs_the_token(server, home, tmp_pa
     link = home.locator(".doc-body a.source-link")
     link.wait_for()
     href = link.get_attribute("href")
-    assert link.inner_text() == "[1] Lecture slides, p. 1" and href.startswith("/source/") and href.endswith("#page=1")
+    assert link.inner_text() == "[1] Lecture slides, p. 1" and href.startswith("/source/") and "#page=1&search=" in href and href.endswith("&phrase=true")
 
     with urllib.request.urlopen(f"http://127.0.0.1:{server.port}{href.split('#')[0]}", timeout=10) as reply:
         assert reply.read() == pdf.read_bytes() and reply.headers["Content-Type"] == "application/pdf"
@@ -2810,7 +2810,7 @@ def test_a_source_in_a_text_copy_also_opens_the_original_pdf_at_its_page(server,
     home.goto(f"{server.url}&doc={guide['id']}")
     link = home.locator(".sources-row .original-link")
     link.wait_for()
-    assert link.get_attribute("href").endswith("#page=2") and ":~:text=" in home.locator(".sources-row .source-link").get_attribute("href")
+    assert link.get_attribute("href").endswith("#page=2&search=The%20flange%20carries%20the%20full%20bending%20load&phrase=true") and ":~:text=" in home.locator(".sources-row .source-link").get_attribute("href")
     with urllib.request.urlopen(f"{server.url.split('/?')[0]}{link.get_attribute('href').split('#')[0]}") as reply:
         assert reply.headers["Content-Type"] == "application/pdf" and reply.read() == (tmp_path / "scan.pdf").read_bytes()
     with pytest.raises(urllib.error.HTTPError):
