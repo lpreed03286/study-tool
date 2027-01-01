@@ -222,6 +222,32 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: 'replace_questions',
+    description:
+      "Puts new questions in place of ones whose source changed, in a worksheet or quiz the student already has. Use it when a request from the page's Update button asks for it. Each question is checked as in create_set, keeps its place, and has its old answer cleared. All or nothing.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        set: { type: 'string', description: 'The set id from the request' },
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              problem: { type: 'string' },
+              step: { type: 'string' },
+              question: { type: 'object', description: 'The whole question, with the fields create_set takes: an entry of `items` for a quiz, or of `questions` for a concept_question' },
+            },
+            required: ['problem', 'step', 'question'],
+          },
+        },
+        notes: { type: 'object', description: 'Method id to its corrected notes, { summary, sources }, as in create_set' },
+        request_id: { type: 'string' },
+      },
+      required: ['set'],
+    },
+  },
+  {
     name: 'create_doc',
     description:
       'Saves a study guide or equation sheet. Plots are computed from their formulas and examples with a method are verified with SymPy. All or nothing: a block that fails is reported in `failed` and nothing is saved. See the make-doc skill.',

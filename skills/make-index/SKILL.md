@@ -26,7 +26,7 @@ Each file's text is already saved and searchable, so the index only has to tell 
 A zip or a folder can bring many documents at once. `library_pending` then gives each one's `folder`, where it was, which often says more than its name.
 
 - **File first, index after.** If they're waiting under Unsorted, names, folders and a short look at an outline are usually enough to choose topics. Do that for all of them first, so the library is in order early.
-- **More than 20 files:** once they're filed, tell the student how many there are and ask whether to index them all now or only some. Everything is searchable without an index.
+- **More than 20 files:** once they're filed, tell the student how many there are and ask whether to index them all now or only some. Everything is searchable without an index. If the request says they pressed Index all, they've seen the number and the picture pages, so don't ask.
 - **`figures`** is how many pictures are kept with a document. Their captions are in its text already, so don't open them to index it.
 
 ## Sorting files the student didn't describe

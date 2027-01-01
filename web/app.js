@@ -269,7 +269,9 @@ function renderMain(view) {
     main.replaceChildren(el("p", { class: "muted", text: "This set has no problems yet." }));
     return;
   }
-  const parts = [problemCard(problem, Boolean(view.exam))];
+  const waiting = view.set.updating && view.set.updating.state === "waiting";
+  const notices = view.exam ? [] : [updatingNotice(view.set.updating), !waiting && outdatedNotice("set", view.set.id, view.set.outdated)].filter(Boolean);
+  const parts = [...notices, problemCard(problem, Boolean(view.exam))];
   if (problem.skipped) {
     const back = el("button", { type: "button", class: "primary", text: "Bring it back", "data-action": "unskip-problem" });
     back.addEventListener("click", () => run({ action: "unskip_problem" }, back));
@@ -1341,6 +1343,7 @@ function setRow(set) {
       el("span", { class: "name", text: set.title }),
       set.quiz && el("span", { class: "chip", text: "Quiz" }),
       DIFFICULTY_NAMES[set.difficulty] && el("span", { class: "chip", text: DIFFICULTY_NAMES[set.difficulty] }),
+      set.outdated && outdatedChip(),
       el("div", { class: "muted", text: details })),
     el("div", { class: "status" },
       el("div", { text: `${set.done} of ${set.problems} done${set.skipped ? ` \u00b7 ${set.skipped} skipped` : ""}` }),
@@ -1354,8 +1357,52 @@ function docRow(doc) {
     el("div", { class: "info" },
       el("span", { class: "name", text: doc.title }),
       el("span", { class: "chip", text: KIND_NAMES[doc.kind] }),
+      doc.outdated && outdatedChip(),
       el("div", { class: "muted", text: details })),
     el("div", { class: "status" }, el("div", { class: "muted", text: `Made ${shortDate(doc.created_at)}` })));
+}
+
+const outdatedChip = () => el("span", { class: "chip warn", "data-outdated": "true", text: "Outdated" });
+
+// Shown on anything that cites a file with a newer version in the library.
+function outdatedNotice(kind, id, outdated) {
+  if (!outdated || !outdated.length) return null;
+  const button = el("button", { type: "button", class: "primary", text: "Update to the new version", "data-action": "update-sources" });
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const done = await api("/api/action", { method: "POST", body: JSON.stringify({ action: "update_sources", kind, id }) });
+      const changed = done.changed === 1 ? "1 passage reads" : `${done.changed} passages read`;
+      remember("worksheet-updated", !done.changed ? "Updated. Everything it quotes is in the new version word for word."
+        : done.asked ? `${changed} differently now, so Claude is going over that part. The rest is updated.`
+          : `Updated. ${changed} differently now, so Claude looks those up again for the next lesson.`);
+      location.reload();
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message);
+    }
+  });
+  const what = outdated.map((pair) => (pair.old_name === pair.new_name ? `${pair.new_name} has a newer copy`
+    : `${pair.old_name} was replaced by ${pair.new_name}`)).join("; ");
+  return el("div", { class: "note-box doc-revising", "data-outdated-notice": "true" }, el("span", { text: `This is outdated. ${what} in your library.` }), button);
+}
+
+// What the update did is said after the page has reloaded.
+function sayUpdated() {
+  const said = recall("worksheet-updated");
+  if (!said) return;
+  remember("worksheet-updated", "");
+  toast(said);
+}
+
+function updatingNotice(updating) {
+  if (!updating) return null;
+  const stopped = updating.state === "failed";
+  return el("div", { class: `note-box doc-revising${stopped ? " stopped" : ""}`, "data-updating": updating.state },
+    el("span", { text: stopped ? `The update didn't finish: ${updating.reason}`
+      : "Claude is updating the questions whose source changed. Reload this page once it says it's done." }),
+    stopped && el("button", { type: "button", text: "Try again", onclick: () => changeRevision("retry_request", updating.id) }),
+    stopped && el("button", { type: "button", text: "Dismiss", onclick: () => changeRevision("dismiss_request", updating.id) }));
 }
 
 function requestRow(request) {
@@ -1363,6 +1410,7 @@ function requestRow(request) {
   const stopped = request.state === "failed";
   const name = form.kind === "course" ? form.goal
     : form.kind === "revise_doc" ? `Changes to ${form.title}`
+      : form.kind === "update_set" ? `Update of ${form.title}`
       : form.practice ? `${form.practice.mock ? "Practice exam" : form.practice.review ? "Review" : "Practice"}: ${form.practice.title}`
       : COURSE_ASK_NAMES[form.kind] ? [COURSE_ASK_NAMES[form.kind], form.section].filter(Boolean).join(" ")
         : [form.topics || "Your own problems", bookName({ name: form.book, edition: form.edition })].filter(Boolean).join(" \u00b7 ");
@@ -2114,6 +2162,7 @@ function renderCourse(view) {
   });
   $("main").replaceChildren(...[
     el("a", { class: "back-link", href: homeAddress(), text: "Back to the dashboard" }),
+    outdatedNotice("course", course.id, view.outdated),
     el("div", { class: "course-head" },
       el("span", { class: "chip experimental", text: "Experimental" }),
       el("span", { class: "chip", "data-phase": course.phase, text: PHASE_NAMES[course.phase] }),
@@ -2416,8 +2465,24 @@ function renderLibrary() {
   list.replaceChildren(...(shown.length ? shown.map((file) => libraryRow(file, hitsByFile.get(file.id) || []))
     : [el("p", { class: "muted", text: shelf.files.length ? "Nothing matches these filters." : "Nothing here yet. Press Add files to start with something you're learning." })]));
 
+  const waiting = shown.filter(needsIndex);
+  $("library-index-all").hidden = !waiting.length;
+  $("library-index-all").textContent = `Index all (${waiting.length})`;
+
   clearTimeout(shelf.pollTimer);
   if (shelf.files.some((file) => file.indexing)) shelf.pollTimer = setTimeout(() => loadLibrary().catch((error) => toast(error.message)), POLL_MS);
+}
+
+const needsIndex = (file) => !file.indexing && (!file.indexed || file.pictures_unread > 0);
+
+// Everything the filters leave, so one topic at a time works too.
+async function indexAll() {
+  const files = shelf.shown.filter(needsIndex);
+  const pictures = files.reduce((sum, file) => sum + file.pictures_unread, 0);
+  if (!files.length || !confirm(`Ask Claude to index ${countOf(files.length, "file")}?`
+    + (pictures ? ` They have ${countOf(pictures, "page")} that are scans or pictures, which Claude has to look at and which use the most.` : "")
+    + " This uses your Claude usage. Each file is saved as it's done, so you can stop and go on later.")) return;
+  await libraryAct({ action: "library_index", files: files.map((file) => file.id), everything: true });
 }
 
 function libraryRow(file, hits) {
@@ -2427,7 +2492,7 @@ function libraryRow(file, hits) {
     el("button", { type: "button", text: "Edit details", "data-action": "library-edit", onclick: () => openLibraryDialog(file) }),
     el("button", { type: "button", text: "Delete", "data-action": "library-delete", onclick: () => deleteLibraryFile(file) }),
   ];
-  if (!file.indexing && (!file.indexed || file.pictures_unread)) {
+  if (needsIndex(file)) {
     actions.unshift(el("button", { type: "button", text: file.indexed ? "Finish indexing" : "Ask Claude to index", "data-action": "library-index",
       onclick: () => libraryAct({ action: "library_index", files: [file.id] }) }));
   }
@@ -2438,6 +2503,10 @@ function libraryRow(file, hits) {
         el("div", {}, ...[file.class, file.subject, file.doc_type].filter(Boolean).map((text) => el("span", { class: "chip", text })))),
       el("div", { class: "muted", text: details })),
     el("div", { class: `state${status.stopped ? " stopped" : ""}`, text: status.text }),
+    file.replaced.length > 0 && el("details", { class: "muted", "data-replaced": file.id },
+      el("summary", { text: `Replaced ${countOf(file.replaced.length, "older file")}` }),
+      el("ul", {}, ...file.replaced.map((name) => el("li", { text: name }))),
+      el("button", { type: "button", text: "Bring back", "data-action": "library-undo", onclick: () => libraryAct({ action: "library_undo", id: file.id }) })),
     ...hits.slice(0, 5).map((hit) => el("div", { class: "library-hit" },
       el("a", { href: fileAddress(file, hit.page), target: "_blank", rel: "noopener noreferrer", text: `${hit.unit} ${hit.page}` }),
       document.createTextNode(`: ${hit.snippet}`))),
@@ -2698,6 +2767,7 @@ function packResult(pack, reply) {
   }
   const figures = reply.added.reduce((sum, file) => sum + file.figures, 0);
   const parts = [`added ${countOf(reply.added.length, "document")}${figures ? ` with ${countOf(figures, "figure")}` : ""}`];
+  if (reply.replaced.length) parts.push(`replaced ${countOf(reply.replaced.length, "older file")}`);
   if (reply.duplicates.length) parts.push(`${reply.duplicates.length} already in your library`);
   if (reply.pictures_not_used) parts.push(`left out ${countOf(reply.pictures_not_used, "picture")} no document shows`);
   return { text: `${pack.name}: ${parts.join(", ")}.`, problems: reply.skipped.map((file) => `${file.name}: ${file.why}`) };
@@ -2730,6 +2800,7 @@ async function submitLibraryForm(event) {
   const added = [];
   let failures = 0;
   let imported = "";
+  let replaced = 0;
   for (const pack of packs) {
     const row = el("li", { text: `${pack.name}: unpacking and reading. A big one can take a few minutes...` });
     progress.append(row);
@@ -2743,6 +2814,7 @@ async function submitLibraryForm(event) {
         row.append(el("details", {}, el("summary", { text: `${countOf(problems.length, "file")} not added` }),
           el("ul", {}, ...problems.map((problem) => el("li", { class: "failed", text: problem })))));
       }
+      replaced += (reply.replaced || []).length;
       if (reply.bundle) added.push(...reply.added.map((file) => file.id));
       else imported = text;
     } catch (error) {
@@ -2761,7 +2833,8 @@ async function submitLibraryForm(event) {
         row.textContent = `${file.name}: already in your library, so skipped.`;
       } else {
         added.push(entry.id);
-        row.textContent = `${file.name}: added, ${entry.pages} ${entry.unit}${entry.pages === 1 ? "" : "s"}.`;
+        row.textContent = `${file.name}: added, ${entry.pages} ${entry.unit}${entry.pages === 1 ? "" : "s"}.${entry.replaced ? ` It replaced ${entry.replaced[0]}.` : ""}`;
+        replaced += (entry.replaced || []).length;
       }
     } catch (error) {
       failures += 1;
@@ -2775,8 +2848,9 @@ async function submitLibraryForm(event) {
   shelf.chosen = [];
   showChosenFiles();
   if (!failures) $("library-dialog").close();
-  if (added.length) toast(libraryDecided() ? "Added under Unsorted. Claude will read them and file each one, and they're searchable already."
-    : "Added. Claude will index them now, and they're searchable already.");
+  const swapped = replaced ? ` ${countOf(replaced, "older file")} replaced.` : "";
+  if (added.length) toast((libraryDecided() ? "Added under Unsorted. Claude will read them and file each one, and they're searchable already."
+    : "Added. Claude will index them now, and they're searchable already.") + swapped);
   else if (imported) toast(imported);
   return undefined;
 }
@@ -2806,6 +2880,7 @@ async function exportLibrary() {
 async function startLibrary() {
   setupTheme();
   $("library-export").addEventListener("click", exportLibrary);
+  $("library-index-all").addEventListener("click", indexAll);
   $("home-link").href = homeAddress();
   document.title = "Library";
   $("home-title").textContent = "Library";
@@ -2871,6 +2946,7 @@ async function startDoc() {
       guide && el("button", { id: "doc-ask-jump", type: "button", text: "Ask a question", onclick: () => openQuestionBox(null) }),
       sheet && cited.length && sourcesToggle()),
     reviseBanner(doc.revising),
+    !(doc.revising && doc.revising.state === "waiting") && outdatedNotice("doc", doc.id, doc.outdated),
     el("div", { class: "doc-body" }, ...nodes),
     guide && el("section", { class: "doc-ask-all" }, el("h2", { text: "Questions" }),
       el("p", { class: "muted", text: "Ask about anything in this guide, or press ? beside any part to ask about just that part." }),
@@ -3275,6 +3351,7 @@ async function updatePlugin() {
 }
 
 async function start() {
+  sayUpdated();
   $("update-plugin").addEventListener("click", updatePlugin);
   if (!HELP_PAGE && !DOC_ID && !state.setId) showSystemNotice();
   try {

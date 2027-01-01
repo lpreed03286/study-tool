@@ -21,6 +21,7 @@ import zipfile
 from pathlib import Path
 
 import bundle as bundles
+import versions
 from programs import program
 from search_index import SearchIndex, words
 from storage import read_json, write_json
@@ -40,6 +41,7 @@ TEXT_PART_CHARS = 3000
 MAX_READ_PAGES = 40
 OUTLINE_CHARS = 80
 CONVERT_SECONDS = 180
+KEEP_REPLACED_DAYS = 30  # How long a replaced file can be brought back.
 UNSORTED = "Unsorted"  # Where files wait until Claude reads them and picks a topic.
 FIGURE_NAME = r"\d{4,}\.(?:png|jpg|jpeg)"
 DETAILS = ("class_name", "class_number", "subject", "doc_type")
@@ -128,7 +130,9 @@ class Library:
     def get(self, file_id: str) -> dict:
         path = self._folder(file_id) / "meta.json"
         if not path.exists():
-            raise LibraryError("That file isn't in the library anymore.")
+            newer = self.replaced().get(file_id)
+            raise LibraryError(f"That file was replaced by {newer['name']} (file id {newer['id']}), so use that one." if newer
+                               else "That file isn't in the library anymore.")
         return read_json(path, None)
 
     def _save(self, entry: dict) -> None:
@@ -144,10 +148,15 @@ class Library:
     def view_path(self, file_id: str) -> Path | None:
         """The file to show the student: the PDF if there's one, or else the original."""
         try:
-            entry = self.get(file_id)
+            folder = self._folder(file_id)
         except LibraryError:
             return None
-        folder = self._folder(file_id)
+        if not (folder / "meta.json").exists():
+            # A replaced file still opens from what cites it, until that's updated.
+            folder = self._set_aside(file_id)
+            if not (folder / "meta.json").exists():
+                return None
+        entry = read_json(folder / "meta.json", None)
         view = folder / "view.pdf"
         return view if view.exists() else folder / f"original{entry['ext']}"
 
@@ -160,9 +169,11 @@ class Library:
             raise LibraryError("Give the topic a name.")
         return clean
 
-    def add(self, source: Path, name: str, details: dict, bundle=None, at: str = "") -> dict:
+    def add(self, source: Path, name: str, details: dict, bundle=None, at: str = "", batch: str = "") -> dict:
         """source is moved in. A file already in that class is reported, not stored twice. One that came
-        in a bundle says where it was in it, and brings the pictures its text shows."""
+        in a bundle says where it was in it, and brings the pictures its text shows. A new version of a
+        file that's here takes its place, and batch names what was added together, which never does that
+        to each other."""
         clean = self._clean_details(details)
         name = Path(str(name).replace("\\", "/")).name or "file"
         ext = Path(name).suffix.lower()
@@ -172,12 +183,19 @@ class Library:
         if size == 0:
             raise LibraryError(f"{name} is empty.")
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        label = class_label(clean)
+        folder_in = Path(at).parent.as_posix()[:300] if "/" in at else ""
         with self.lock:
+            old = []
             for entry in self.all():
                 # Claude may have filed an earlier copy anywhere, so an unsorted one is looked for everywhere.
-                if entry["sha256"] == digest and label in (class_label(entry), UNSORTED):
-                    return {**entry, "duplicate": True}
+                if entry["sha256"] == digest and class_label(clean) in (class_label(entry), UNSORTED):
+                    if not self._says_more(source, ext, entry, bundle, at):
+                        return {**entry, "duplicate": True}
+                    old = [entry]
+            old = old or self._older_versions(name, clean, folder_in, batch)
+        if old and class_label(clean) == UNSORTED:
+            clean = {key: old[0][key] for key in DETAILS}  # It goes where the one it replaces was filed.
+        label = class_label(clean)
         file_id = uuid.uuid4().hex[:12]
         folder = self._folder(file_id)
         (folder / "pages").mkdir(parents=True)
@@ -192,14 +210,117 @@ class Library:
                 "id": file_id, "name": name, "ext": ext, "sha256": digest, "size": size, "added_at": time.time(), **clean,
                 "unit": unit, "pages": len(pages),
                 "needs_reading": needs_reading, "summary": "", "topics": [], "indexed_at": None,
-                **({"folder": Path(at).parent.as_posix()[:300]} if "/" in at else {}), **({"figures": len(figures)} if figures else {}),
+                **({"folder": folder_in} if folder_in else {}), **({"batch": batch} if batch else {}), **({"figures": len(figures)} if figures else {}),
             }
             self._save(entry)
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        replaced = self._replace(old, entry)
         self._write_overview(label)
-        return entry
+        return {**entry, **({"replaced": replaced} if replaced else {})}
+
+    # --- New versions --------------------------------------------------------
+
+    def _set_aside(self, file_id: str) -> Path:
+        return self.root / "replaced" / self._folder(file_id).name
+
+    def replaced(self) -> dict[str, dict]:
+        """Each replaced file's id, and the file that took its place."""
+        return {old["id"]: entry for entry in self.all() for old in entry.get("replaces") or []}
+
+    @staticmethod
+    def _says_more(source: Path, ext: str, entry: dict, bundle, at: str) -> bool:
+        """The same text can be worth adding again: with its pictures, or once its page marks are understood."""
+        if ext not in TEXT:
+            return False
+        text = source.read_text(errors="replace")
+        if entry["unit"] == "part" and bundles.marked_pages(text):
+            return True
+        if not bundle:
+            return False
+        found = bundles.Figures(at, {name for name in bundle.sizes if Path(name).suffix.lower() in IMAGES})
+        found.page(text, 1)
+        return len(found.shown) > 0 and not entry.get("figures")
+
+    def _older_versions(self, name: str, details: dict, folder: str, batch: str, skip: str = "") -> list[dict]:
+        """What a file with this name replaces. An edition that's older than what's here is refused."""
+        label, found = class_label(details), []
+        if Path(name).suffix.lower() in IMAGES:
+            return []  # Cameras and scanners reuse names.
+        for entry in self.all():
+            if entry["id"] == skip or entry["ext"] in IMAGES or (batch and entry.get("batch") == batch):
+                continue
+            known = dict.fromkeys((entry["name"], entry.get("uploaded_as") or entry["name"]))
+            how = next(filter(None, (versions.compare(name, each) for each in known)), "")
+            # Under Unsorted nothing says which topic a plain name belongs to, but a standard's number is enough.
+            filed = class_label(entry) == label != UNSORTED or (label == UNSORTED and versions.designation(Path(name).stem))
+            if not how or not filed or (how == "same" and folder and entry.get("folder") and folder != entry["folder"]):
+                continue
+            if how == "older":
+                if skip:
+                    return []
+                raise LibraryError(f"{name}: you already have a newer version, {entry['name']}, so this one was left out. "
+                                   "To keep both, add it under a different topic.")
+            found.append(entry)
+        if label == UNSORTED and len({class_label(entry) for entry in found}) > 1:
+            return []  # It could belong to either topic, so that waits until Claude files it.
+        return found
+
+    def _replace(self, old: list[dict], entry: dict) -> list[str]:
+        """Takes the old files out of the library. They're set aside for a while, so this can be undone."""
+        if not old:
+            return []
+        with self.lock:
+            # Pictures once added one by one are part of the new file now, if they're exactly the same.
+            inside = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (self._folder(entry["id"]) / "figures").glob("*")}
+            labels = {class_label(gone) for gone in old}
+            old = old + [e for e in self.all() if e["ext"] in IMAGES and e["sha256"] in inside and class_label(e) in labels]
+            entry["replaces"] = list(entry.get("replaces") or [])
+            for gone in old:
+                entry["replaces"] += [*(gone.get("replaces") or []), {"id": gone["id"], "name": gone["name"], "at": time.time()}]
+                self._set_aside(gone["id"]).parent.mkdir(exist_ok=True)
+                self._folder(gone["id"]).rename(self._set_aside(gone["id"]))
+            self._save(entry)
+            for label in labels:
+                self._write_overview(label)
+        return [gone["name"] for gone in old]
+
+    def settle(self, file_id: str) -> list[str]:
+        """Once Claude has filed an unsorted file, the older versions under that topic can be told."""
+        with self.lock:
+            entry = self.get(file_id)
+            old = self._older_versions(entry.get("uploaded_as") or entry["name"], entry, entry.get("folder", ""), entry.get("batch", ""), file_id)
+            return self._replace([e for e in old if e["added_at"] < entry["added_at"]], entry)
+
+    def can_undo(self, entry: dict) -> list[str]:
+        return [old["name"] for old in entry.get("replaces") or [] if (self._set_aside(old["id"]) / "meta.json").exists()]
+
+    def undo_replace(self, file_id: str) -> None:
+        """Brings back what a file replaced, beside it."""
+        with self.lock:
+            entry = self.get(file_id)
+            if not self.can_undo(entry):
+                raise LibraryError("The replaced files have been deleted since, so they can't be brought back.")
+            kept, labels = [], set()
+            for old in entry["replaces"]:
+                aside = self._set_aside(old["id"])
+                if (aside / "meta.json").exists():
+                    aside.rename(self._folder(old["id"]))
+                    labels.add(class_label(self.get(old["id"])))
+                else:
+                    kept.append(old)
+            entry["replaces"] = kept
+            self._save(entry)
+            for label in labels:
+                self._write_overview(label)
+
+    def purge(self, used: set[str]) -> None:
+        """Deletes what was replaced a while ago, unless something still cites it."""
+        since = {old["id"]: old["at"] for entry in self.all() for old in entry.get("replaces") or []}
+        for file_id, at in since.items():
+            if file_id not in used and time.time() - at > KEEP_REPLACED_DAYS * 86400:
+                shutil.rmtree(self._set_aside(file_id), ignore_errors=True)
 
     @staticmethod
     def _extract(original: Path, ext: str, folder: Path) -> tuple[list[str], list[int], str]:
@@ -238,7 +359,7 @@ class Library:
         if sum(bundle.sizes.values()) > MAX_IMPORT_BYTES:
             raise LibraryError("That's too large to unpack.")
         self.root.mkdir(parents=True, exist_ok=True)
-        added, duplicates, skipped, unused = [], [], [], 0
+        added, duplicates, skipped, replaced, unused, batch = [], [], [], [], 0, uuid.uuid4().hex[:12]
         kinds = {name: Path(name).suffix.lower() for name in sorted(bundle.sizes)}
         pictures = {name for name, ext in kinds.items() if ext in IMAGES}
         shown: set[str] = set()
@@ -257,10 +378,11 @@ class Library:
                     links = bundles.Figures(name, pictures)
                     links.page(Path(temporary).read_text(errors="replace"), 1)
                     shown.update(links.names)
-                entry = self.add(Path(temporary), base, details, bundle, name)
+                entry = self.add(Path(temporary), base, details, bundle, name, batch)
                 if entry.get("duplicate"):
                     duplicates.append(base)
                 else:
+                    replaced.extend({"name": gone, "by": base} for gone in entry.get("replaced") or [])
                     added.append({key: entry.get(key, 0) for key in ("id", "name", "pages", "unit", "figures")})
             except (LibraryError, bundles.BundleError) as reason:
                 skipped.append({"name": base, "why": str(reason).removeprefix(f"{base}: ")})
@@ -278,7 +400,7 @@ class Library:
                 unused += 1  # In a document's picture folder, but the document never shows it.
             else:
                 take(name)
-        return {"bundle": True, "added": added, "duplicates": duplicates, "skipped": skipped, "pictures_not_used": unused}
+        return {"bundle": True, "added": added, "duplicates": duplicates, "skipped": skipped, "replaced": replaced, "pictures_not_used": unused}
 
     def add_packed(self, path: Path, details: dict, folder: bool) -> dict:
         """What the page sent: a folder, a library export, or any other zip."""
@@ -529,6 +651,8 @@ class Library:
         with self.lock:
             entry = self.get(file_id)
             if str(name or "").strip():
+                # A later version arrives under the name this one had, so that's kept too.
+                entry.setdefault("uploaded_as", entry["name"])
                 entry["name"] = self._clean_name(str(name), entry["ext"])
             for item in descriptions or []:
                 page = int(item["page"])

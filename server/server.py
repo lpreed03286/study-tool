@@ -185,6 +185,8 @@ class App:
             return {"pending": engine.library.pending([engine.library.get(i) for i in ids] if ids else None)}
         if name == "library_save_index":
             return engine.save_library_index(args)
+        if name == "replace_questions":
+            return engine.replace_questions(args)
         if name == "course_create":
             return engine.course_create(args)
         if name == "course_save_research":
@@ -214,7 +216,12 @@ class App:
         if action == "update_plugin":
             return updates.update(HERE.parent)
         if action == "library_index":
-            return engine.request_index(body.get("files") or [], bool(body.get("sort")))
+            return engine.request_index(body.get("files") or [], bool(body.get("sort")), bool(body.get("everything")))
+        if action == "library_undo":
+            engine.library.undo_replace(body.get("id", ""))
+            return engine.library_view()
+        if action == "update_sources":
+            return engine.update_sources(str(body.get("kind") or ""), str(body.get("id") or ""))
         if action == "library_update":
             engine.library.update(body.get("id", ""), body.get("details") or {})
             return engine.library_view()
@@ -427,7 +434,7 @@ def make_handler(app: App):
                         out.write(chunk)
                         remaining -= len(chunk)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
-                return self._json(app.engine.library.add_packed(Path(temporary), query, query.get("folder") == "1"))
+                return self._json(app.engine.library_added(app.engine.library.add_packed(Path(temporary), query, query.get("folder") == "1")))
             except LibraryError as refusal:
                 return self._json({"error": str(refusal)}, HTTPStatus.BAD_REQUEST)
             except Exception:
@@ -456,7 +463,7 @@ def make_handler(app: App):
                             break
                         out.write(chunk)
                         remaining -= len(chunk)
-                return self._json(app.engine.library.add(Path(temporary), query.get("name", ""), query))
+                return self._json(app.engine.library_added(app.engine.library.add(Path(temporary), query.get("name", ""), query)))
             except LibraryError as refusal:
                 return self._json({"error": str(refusal)}, HTTPStatus.BAD_REQUEST)
             except Exception:

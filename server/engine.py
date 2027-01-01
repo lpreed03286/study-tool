@@ -21,6 +21,7 @@ from typing import Callable
 
 import prompts
 import source_map
+import versions
 import sources
 import stats
 import written
@@ -375,15 +376,173 @@ class Engine:
                                                    "doc_type", "unit", "pages", "topics")},
                           "class": class_label(entry), "indexed": bool(entry["indexed_at"]), "pictures_unread": unread,
                           "indexing": entry["id"] in indexing,
-                          "index_stopped": stopped[entry["id"]]["reason"] if entry["id"] in stopped else ""})
+                          "index_stopped": stopped[entry["id"]]["reason"] if entry["id"] in stopped else "",
+                          "replaced": self.library.can_undo(entry)})
         return {"files": files}
 
-    def request_index(self, file_ids: list[str], sort: bool = False) -> dict:
+    def library_added(self, added: dict) -> dict:
+        """After files arrive. Any that were replaced are gone, so nobody should be asked to index them."""
+        here = {entry["id"] for entry in self.library.all()}
+        waiting = {f for r in self._load_requests() if r["form"].get("kind") == "index" for f in r["form"]["files"]}
+        for file_id in waiting - here:
+            self._finish_index(file_id)
+        self.library.purge({old for _, saved in self._saved_work() for old in versions.cites(saved)})
+        return added
+
+    # --- Work that cites a replaced file ---------------------------------------
+
+    def _saved_work(self):
+        """Everything that can cite the library."""
+        for folder in ("docs", "sets", "courses"):
+            for path in (self.data / folder).glob("*.json"):
+                yield path, read_json(path, {})
+
+    def outdated(self, saved: dict, replaced: dict | None = None) -> list[dict]:
+        """The replaced files this cites, and what took their place."""
+        replaced = self.library.replaced() if replaced is None else replaced
+        if not replaced:
+            return []
+        names = {old["id"]: old["name"] for entry in replaced.values() for old in entry["replaces"]}
+        return [{"old": old, "old_name": names[old], "new": replaced[old]["id"], "new_name": replaced[old]["name"]}
+                for old in sorted(versions.cites(saved) & set(replaced))]
+
+    def _updating(self, set_id: str) -> dict | None:
+        return next((r for r in self._load_requests() if r["form"].get("kind") == "update_set" and r["form"]["set"] == set_id), None)
+
+    def update_sources(self, kind: str, item_id: str) -> dict:
+        """The Update button. A quote that's still in the new version moves there by itself, which costs
+        nothing. Only what reads differently now goes to Claude."""
+        with self.lock:
+            busy = None
+            if kind == "doc":
+                path, busy = self._doc_path(item_id), self._revision_request(item_id)
+            elif kind == "set":
+                path, busy = self._set_path(item_id), self._updating(item_id)
+            elif kind == "course":
+                path = self.courses._path(item_id)
+            else:
+                raise UserError("Only documents, worksheets and courses can be updated.")
+            if not path.exists():
+                raise UserError("That isn't here anymore.")
+            if busy and busy["state"] == "waiting":
+                raise UserError("Claude is already changing this. Wait for it to finish, or dismiss that request on the dashboard.")
+            saved = self.load_set(item_id) if kind == "set" else read_json(path, {})
+            sealed = [p["id"] for p in saved["problems"] if p.pop("sealed")] if kind == "set" else []
+            pairs, moved, left = self.outdated(saved), 0, []
+            for pair in pairs:
+                new = self.library.get(pair["new"])
+                pages = [self.library.stored_text(new["id"], page) for page in range(1, new["pages"] + 1)]
+                done, stuck = versions.move(saved, {"id": pair["old"], "name": pair["old_name"]}, new, pages, sources.plain_words)
+                moved += done
+                left += [(source, pair) for source in stuck]
+                for reference in saved.get("references") or []:
+                    if reference.get("id") == pair["old"]:
+                        reference.update(id=new["id"], name=new["name"])
+            for problem in saved["problems"] if kind == "set" else []:
+                if problem["id"] in sealed:
+                    problem["seal"] = seal(problem)
+            if kind == "course":
+                # The pages to teach from are found again when the next lesson is made.
+                gone = {pair["old"] for pair in pairs}
+                for section in self.courses.sections(saved):
+                    section["sources"] = [s for s in section.get("sources") or [] if s.get("file_id") not in gone]
+            write_json(path, saved)
+        # A document holds each citation twice, as written and as checked.
+        passages = {(source["quote"], pair["old"]): pair for source, pair in left}
+        if passages and kind == "doc":
+            self._ask_to_revise(item_id, passages)
+        elif passages and kind == "set":
+            self._ask_to_replace(item_id, saved, passages)
+        return {"moved": moved, "changed": len(passages), "asked": bool(passages) and kind != "course"}
+
+    def _ask_to_revise(self, doc_id: str, passages: dict) -> None:
+        pairs = list({pair["old"]: pair for pair in passages.values()}.values())
+        listed = "\n".join(f"- \"{quote}\"" for quote, _ in passages)
+        text = ("A reference this cites has a new version: "
+                + "; ".join(f"{p['old_name']} is now {p['new_name']} (file id {p['new']})" for p in pairs)
+                + ". These quotes aren't in the new version word for word. For each one, find what the new version says now, correct the part "
+                "that cites it if the meaning changed, and cite the new version. If the new version dropped it, take it out or say so. "
+                f"Tell me what changed in meaning.\n{listed}")
+        # Past the limit, the rest still shows as citing the old file, so the button stays for another round.
+        self.revise_doc_request({"doc": doc_id, "library_files": [pair["new"] for pair in pairs], "changes": text[:4000]})
+
+    def _ask_to_replace(self, set_id: str, worksheet: dict, passages: dict) -> None:
+        def stuck(cited: dict) -> list[str]:
+            return [quote for quote, old in passages
+                    if any(s["quote"] == quote and s.get("file_id") == old for s in cited.get("sources") or [])]
+
+        changed = [{"problem": problem["id"], "step": step["id"], "kind": step["type"], "question": step["label"], "answer": step["answer"],
+                    "objective": step.get("objective_text", ""), "old_quotes": stuck(step)}
+                   for problem in worksheet["problems"] for step in problem["plan"]["steps"] if stuck(step)]
+        notes = {method: stuck(note) for method, note in (worksheet.get("book_methods") or {}).items() if stuck(note)}
+        stopped = self._updating(set_id)
+        if stopped:
+            self.dismiss_request(stopped["id"])
+        pairs = {pair["old"]: pair for pair in passages.values()}.values()
+        self._add_request({"kind": "update_set", "set": set_id, "title": worksheet["title"], "questions": changed, "notes": notes,
+                           "versions": [{k: p[k] for k in ("old_name", "new_name", "new")} for p in pairs]})
+
+    def replace_questions(self, args: dict) -> dict:
+        """New questions for the ones whose source changed. Each keeps its place, and its old answer is cleared."""
+        set_id = str(args.get("set") or "")
+        worksheet = self.load_set(set_id)
+        exam = self.load_progress(set_id).get("exam")
+        if exam and not exam.get("submitted_at"):
+            raise UserError("The student is taking this as an exam right now, so wait until it's submitted.")
+        by_id, built, failed = {p["id"]: p for p in worksheet["problems"]}, [], []
+        for index, wanted in enumerate(args.get("questions") or []):
+            problem, question = by_id.get(wanted.get("problem")), wanted.get("question")
+            old = next((s for s in problem["plan"]["steps"] if s["id"] == wanted.get("step")), None) if problem else None
+            try:
+                if old is None or not isinstance(question, dict) or problem["method"] not in (CONCEPT_METHOD, COURSE_METHOD) or not problem["sealed"]:
+                    raise UserError("give the problem and step ids from the request, and the whole new question")
+                field = "items" if problem["method"] == COURSE_METHOD else "questions"
+                if field == "items":
+                    question = {**question, "objective": old.get("objective_text") or question.get("objective")}
+                spec = {"statement": problem["statement"], "method": problem["method"], field: [question]}
+                _, specs, refused = self._cite_set({}, [spec], worksheet.get("references"))
+                if refused:
+                    raise UserError(refused[0]["reason"])
+                step = self.build_problem(specs[0], "p1", {}, problem["origin"])["plan"]["steps"][0]
+                built.append((problem, old, {**step, "id": old["id"], **{k: old[k] for k in ("section", "review_of") if k in old}}))
+            except UserError as reason:
+                failed.append({"index": index, "reason": str(reason)})
+        notes, _, refused = self._cite_set(args.get("notes") or {}, [])
+        failed += [*refused, *({"index": method, "reason": "this worksheet has no notes on that method"}
+                               for method in notes if method not in (worksheet.get("book_methods") or {}))]
+        if failed:
+            return {"ok": False, "replaced": 0, "failed": failed}
+        with self.lock:
+            progress = self.load_progress(set_id)
+            for problem, old, step in built:
+                steps = problem["plan"]["steps"]
+                steps[steps.index(old)] = step
+                state = progress["problems"].get(problem["id"])
+                if state:
+                    state["steps"].pop(old["id"], None)
+                problem["seal"] = seal(problem)
+            for method, note in notes.items():
+                worksheet["book_methods"][method] = {**worksheet["book_methods"][method], **note}
+            for problem in worksheet["problems"]:
+                problem.pop("sealed", None)
+            write_json(self._set_path(set_id), worksheet)
+            self.save_progress(set_id, progress)
+        still = self.outdated(worksheet)
+        if args.get("request_id") and not still:
+            self.dismiss_request(args["request_id"])
+        return {"ok": True, "replaced": len(built) + len(notes), "still_cites_the_old_version": [pair["old_name"] for pair in still]}
+
+    # --- Indexing ------------------------------------------------------------
+
+    def request_index(self, file_ids: list[str], sort: bool = False, everything: bool = False) -> dict:
         """Asks Claude to index these once, and with sort to file each one under a topic, area
         and type it chooses. Retrying replaces any stopped request for them."""
-        ids = [self.library.get(file_id)["id"] for file_id in file_ids]
+        entries = [self.library.get(file_id) for file_id in file_ids]
+        ids = [entry["id"] for entry in entries]
         if not ids:
             return self.library_view()
+        # A new version goes where its old one was, so it may be filed already.
+        sort = (sort or everything) and any(class_label(entry) == UNSORTED_TOPIC for entry in entries)
         with self.lock:
             kept = []
             for request in self._load_requests():
@@ -393,7 +552,7 @@ class Engine:
                         continue
                 kept.append(request)
             request = {"id": uuid.uuid4().hex[:12], "created_at": time.time(), "state": "waiting",
-                       "form": {"kind": "index", "files": ids, **({"sort": True} if sort else {})}}
+                       "form": {"kind": "index", "files": ids, **({"sort": True} if sort else {}), **({"everything": True} if everything else {})}}
             write_json(self._requests_path, [*kept, request])
         self._send_request(request)
         return self.library_view()
@@ -533,7 +692,7 @@ class Engine:
         doc = read_json(path, None)
         doc.pop("spec", None)  # only read_doc needs it, and the page shouldn't download it
         revising = self._revision_request(doc_id)
-        return {**doc, "revising": {"state": revising["state"], "reason": revising.get("reason", ""), "id": revising["id"]}
+        return {**doc, "outdated": self.outdated(doc), "revising": {"state": revising["state"], "reason": revising.get("reason", ""), "id": revising["id"]}
                 if revising else None}
 
     # --- Revising a document ----------------------------------------------------
@@ -702,11 +861,13 @@ class Engine:
                 "created_at": worksheet.get("created_at") or path.stat().st_mtime,
                 "last_opened": saved.stat().st_mtime if saved.exists() else None,
             })
-        docs = []
+        docs, replaced = [], self.library.replaced()
+        for item in sets if replaced else []:
+            item["outdated"] = bool(self.outdated(read_json(self._set_path(item["id"]), {}), replaced))
         for path in (self.data / "docs").glob("*.json"):
             doc = read_json(path, None)
             book = doc.get("textbook") or {}
-            docs.append({"id": doc["id"], "kind": doc["kind"], "title": doc["title"], "subject": doc.get("subject", ""),
+            docs.append({"id": doc["id"], "outdated": bool(self.outdated(doc, replaced)), "kind": doc["kind"], "title": doc["title"], "subject": doc.get("subject", ""),
                          "topic": doc.get("topic") or doc.get("subject") or book.get("name", ""),
                          "area": doc.get("area", ""), "course": (doc.get("course") or {}).get("id", ""),
                          "sections": list(dict.fromkeys(s for entry in book.get("sections") or []
@@ -781,7 +942,10 @@ class Engine:
                                               "doc_type": str(doc_type or "").strip() or entry["doc_type"]})
             moved.append(entry["id"])
         self.topics.note(topic, area)
-        return {"ok": True, "topic": topic, "files": moved}
+        replaced = [name for file_id in moved for name in self.library.settle(file_id)]
+        if replaced:
+            self.library_added({})
+        return {"ok": True, "topic": topic, "files": moved, **({"replaced_older_versions": replaced} if replaced else {})}
 
     def _uploaded(self, file_ids) -> list[dict]:
         """Files the student uploaded with the form. They're in the library already."""
@@ -1231,7 +1395,7 @@ class Engine:
         placement = (course.get("placement") or {}).get("set")
         if placement and self._set_path(placement).exists():
             linked[placement] = self._set_summary(placement)
-        return {"course": course, "linked": linked, "requests": self._course_requests(course_id)}
+        return {"course": course, "outdated": self.outdated(course), "linked": linked, "requests": self._course_requests(course_id)}
 
     def _set_summary(self, set_id: str) -> dict:
         worksheet = self.load_set(set_id)
@@ -2079,6 +2243,10 @@ class Engine:
         }
         if worksheet.get("course"):
             result["set"]["course"] = self._course_label(worksheet["course"])
+        result["set"]["outdated"] = self.outdated(worksheet)
+        updating = self._updating(set_id)
+        if updating:
+            result["set"]["updating"] = {"state": updating["state"], "reason": updating.get("reason", ""), "id": updating["id"]}
         if active is not None:
             result["problem"] = self._exam_problem_view(worksheet, active, exam, progress) if in_exam else \
                 self._problem_view(worksheet, active, progress)

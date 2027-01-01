@@ -2511,3 +2511,59 @@ def test_add_files_can_let_claude_read_and_file_them(server, library_page, tmp_p
     row.locator("[data-action='library-edit']").click()
     assert not tab.locator("#library-decide-box").is_visible(), "editing is about one file's own details"
     tab.locator("#library-cancel").click()
+
+
+def test_a_new_edition_replaces_the_old_one_and_marks_what_cites_it(server, library_page):
+    tab = library_page
+    topic = f"Editions {time.time_ns()}"
+    quote = "form tolerances control the shape of a feature"
+    old = upload(server, "ASME Y14.5-2009.txt", f"One line first. {quote}.".encode(), class_name=topic, class_number="")
+    doc = server.tool("create_doc", kind="equation_sheet", title=f"Sheet {topic}", blocks=[
+        {"type": "text", "text": "Form is shape.", "sources": [{"library": old["id"], "page": 1, "title": "ASME Y14.5-2009", "quote": quote}]}])["doc"]
+    new = upload(server, "ASME Y14.5-2018.txt", f"A newer line first. {quote}.".encode(), class_name=topic, class_number="")
+    assert new["replaced"] == ["ASME Y14.5-2009.txt"]
+
+    tab.goto(f"{server.url}")
+    row = tab.locator(f"[data-doc='{doc}']").first
+    row.wait_for()
+    assert "Outdated" in row.inner_text()
+    tab.goto(f"{server.url}&doc={doc}")
+    notice = tab.locator("[data-outdated-notice]")
+    notice.wait_for()
+    assert "ASME Y14.5-2009.txt was replaced by ASME Y14.5-2018.txt" in notice.inner_text()
+    tab.screenshot(path=SHOTS / f"65-outdated-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    notice.locator("button").click()
+    tab.locator("#toast", has_text="word for word").wait_for()
+    assert tab.locator("[data-outdated-notice]").count() == 0
+    assert new["id"] in tab.locator(".source-link").first.get_attribute("href")
+
+    tab.goto(f"{server.url}&library=1")
+    row = tab.locator(f"[data-library-file='{new['id']}']")
+    row.locator("summary").click()
+    assert "Replaced 1 older file" in row.inner_text()
+    row.locator("[data-action='library-undo']").click()
+    tab.locator(f"[data-library-file='{old['id']}']").wait_for()
+    assert row.locator("[data-replaced]").count() == 0 and tab.errors == []
+
+
+def test_index_all_asks_about_what_the_filters_show(server, library_page):
+    tab = library_page
+    topic = f"Unindexed {time.time_ns()}"
+    made = [upload(server, f"{name}.txt", f"{name} words for {topic}".encode(), class_name=topic, class_number="")["id"] for name in ("one", "two")]
+    tab.reload()
+    tab.locator(f"[data-library-file='{made[0]}']").wait_for()
+    tab.select_option("[data-filter='class']", topic)
+    button = tab.locator("#library-index-all")
+    assert button.inner_text() == "Index all (2)"
+    tab.screenshot(path=SHOTS / f"66-index-all-{os.environ.get('WORKSHEET_BROWSER', 'chromium')}.png")
+    before, said = len(server.prompts), []
+    tab.once("dialog", lambda dialog: (said.append(dialog.message), dialog.accept()))
+    button.click()
+    tab.locator(f"[data-library-file='{made[0]}']", has_text="Claude is indexing it").wait_for()
+    assert "index 2 files" in said[0] and not button.is_visible()
+    for _ in range(50):
+        if len(server.prompts) > before:
+            break
+        time.sleep(0.1)
+    assert all(file_id in server.prompts[-1]["text"] for file_id in made) and "Index all" in server.prompts[-1]["text"]
+    assert tab.errors == []

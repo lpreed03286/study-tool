@@ -76,6 +76,23 @@ def _revise_doc(form: dict, request_id: str) -> str:
     return "\n".join(lines)
 
 
+def _update_set(form: dict, request_id: str) -> str:
+    """The Update button on a worksheet or quiz, for the questions whose source reads differently now."""
+    lines = [f"A reference that my worksheet \"{form['title']}\" (set {form['set']}) cites has a new version: "
+             + "; ".join(f"{v['old_name']} is now {v['new_name']} (file id {v['new']})" for v in form["versions"])
+             + ". Everything whose quote is still in the new version has been updated already. These aren't there word for word:"]
+    for q in form["questions"]:
+        lines.append(f"- problem {q['problem']}, step {q['step']} ({q['kind']}): {q['question']} Answer: {q['answer']} "
+                     f"Old quotes: {' | '.join(q['old_quotes'])}")
+    lines += [f"- the notes on {method}. Old quotes: {' | '.join(quotes)}" for method, quotes in form["notes"].items()]
+    lines.append("For each one, find what the new version says now with library_search and library_read. If the answer is still right, keep "
+                 "the question as it is and cite the new passage. If it changed, correct it, and if the new version dropped it, write another "
+                 "question for the same objective. Write the fields the make-quiz skill describes, or the make-set skill for a concept_question.")
+    lines.append(f"Save them all in one replace_questions call with set \"{form['set']}\" and request_id \"{request_id}\". Then tell me in a few "
+                 "lines which answers changed. Don't call open_worksheet, because my page is open.")
+    return "\n".join(lines)
+
+
 def _uploaded(form: dict) -> str:
     return ", ".join(f"{f['name']} (file id {f['id']})" for f in form.get("files") or [])
 
@@ -201,8 +218,12 @@ DOC_TYPES = ("Notes", "Book or textbook", "Article or paper", "Lecture slides", 
 def _new_index(form: dict, request_id: str) -> str:
     text = (f"Index the files I just added to my library, with the make-index skill. File ids: {', '.join(form['files'])}. "
             "My page shows their status by itself, so don't call open_worksheet.")
+    if form.get("everything"):
+        text += (" I pressed Index all and saw how many there are, so index every one without asking whether to. Take one topic at a "
+                 "time, about 10 files in a go, and save each file's index before you read the next one, so nothing is lost if this "
+                 "stops. Keep each one short, and go by the outline wherever it's enough.")
     if form.get("sort"):
-        text += (" I didn't say what they are, so they're waiting under Unsorted. Once you've read each one, file it with "
+        text += (" I didn't say what the ones under Unsorted are, so they're waiting under Unsorted. Once you've read each one, file it with "
                  "library_set_topic: a topic (reuse one of mine from library_overview, spelled the same, when it fits), an area, "
                  f"and a doc_type from this list: {', '.join(DOC_TYPES)}. Files that belong together go under one topic. "
                  "Then tell me in a line where each one went.")
@@ -254,6 +275,8 @@ def new_set(form: dict, request_id: str) -> str:
         return _new_index(form, request_id)
     if form.get("kind") == "revise_doc":
         return _revise_doc(form, request_id)
+    if form.get("kind") == "update_set":
+        return _update_set(form, request_id)
     if form.get("kind") == "course":
         return new_course(form, request_id)
     if form.get("kind") in COURSE_ASKS:

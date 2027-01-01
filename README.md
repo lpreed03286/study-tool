@@ -134,6 +134,13 @@ printing keep their own colors.
 
 ## Exporting and importing
 
+Adding a newer version of a file replaces the old one: a later edition of a standard, known by its
+number, the same file name with new contents under the same topic, or a later v2 or rev B. A file's
+text counts as newer when it now comes with its pictures. The old file is set aside for 30 days, and
+**Bring back** on the new one undoes it. Documents, worksheets and courses that cite the old file say
+they're outdated, with an update button. Quotes that are still in the new version move there without
+Claude, and only the ones that read differently are sent to Claude.
+
 The Library page's **Export** saves the files you're showing as one zip, with their text and index,
 and **Import** adds such a zip to a library. Importing never lets a zip choose where anything is
 written, and it runs nothing inside it. A zip holds your actual files, so share it with care.
